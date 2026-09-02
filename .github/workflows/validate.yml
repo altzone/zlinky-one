@@ -44,3 +44,7 @@ jobs:
 
       - name: Run test harness
         run: node test/harness.mjs
+
+      # The offline fallback BUNDLED_TARIFFS must mirror tariffs/*.json.
+      - name: Bundled tariffs in sync
+        run: python3 scripts/sync_bundled_tariffs.py --check

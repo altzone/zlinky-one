@@ -28,21 +28,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Install poppler (pdftotext)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
 
       - name: Extract grid
         run: python3 scripts/update_tariffs.py
 
+      # The JS embeds an offline copy of the grid (BUNDLED_TARIFFS); resync it
+      # so validate.yml's `--check` stays green on the bot commit. Users get
+      # the new prices at runtime through the fetch anyway (24 h cache).
+      - name: Sync bundled snapshot into the JS
+        run: python3 scripts/sync_bundled_tariffs.py
+
+      - name: Syntax check (ES module parse)
+        run: |
+          cp dist/zlinky-dashboard.js "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+          node --check "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+
       - name: Commit if changed
         run: |
-          if git diff --quiet -- tariffs/; then
+          if git diff --quiet -- tariffs/ dist/; then
             echo "tariffs unchanged"
             exit 0
           fi
           DATE=$(python3 -c "import json;print(json.load(open('tariffs/fr-edf-tarif-bleu.json'))['applicable_from'])")
           git config user.name "zlinky-one tariff bot"
           git config user.email "actions@users.noreply.github.com"
-          git add tariffs/
-          git commit -m "tariffs: EDF Tarif Bleu grid applicable from ${DATE}"
+          git add tariffs/ dist/zlinky-dashboard.js
+          git commit -m "tariffs: EDF Tarif Bleu grid applicable from ${DATE} (+ bundled snapshot)"
           git push

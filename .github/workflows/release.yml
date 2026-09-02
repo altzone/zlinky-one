@@ -32,6 +32,10 @@ jobs:
       - name: Run test harness
         run: node test/harness.mjs
 
+      # The offline fallback BUNDLED_TARIFFS must mirror tariffs/*.json.
+      - name: Bundled tariffs in sync
+        run: python3 scripts/sync_bundled_tariffs.py --check
+
       # HACS requires a published Release (not a bare tag); attaching the JS
       # as an asset is belt-and-braces (HACS discovery: dist/ -> release
       # assets -> root).

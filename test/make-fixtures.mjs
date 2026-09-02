@@ -194,6 +194,55 @@ writeFixture("mono-tempo-nodeps", {
   config: { dep_wait_ms: 50, prices: { tempo: { hc_bleu: 0.1296, hp_bleu: 0.1609 } } },
 });
 
+// ---------------------------------------------------------------- mono-tempo-grid (v1.4b)
+// Same real TEMPO install, NO `prices`, all four deps, the repository grid
+// reachable (fetch "ok"), Energy dashboard never configured (prefs rejected):
+// prices must come from the EDF Tarif Bleu grid (supplier presumed).
+const ALL_DEPS = {
+  "mini-graph-card": true, "plotly-graph": true, "mushroom-template-card": true, "card-mod": true,
+};
+writeFixture("mono-tempo-grid", {
+  ...monoTempoReal,
+  description:
+    "Same real TEMPO install without `prices`: prices resolved from the public EDF Tarif Bleu grid (fetch ok, Energy prefs rejected).",
+  deps: ALL_DEPS,
+  config: {},
+  fetch: "ok",
+  energy_prefs: "reject",
+});
+
+// ---------------------------------------------------------------- mono-tempo-energy (v1.4b)
+// Same, but the Energy dashboard prices exist (legacy `flow_from[]` format
+// captured on core 2026.2.3, grid source only): they win over the grid.
+const LIVE_ENERGY_PREFS = {
+  energy_sources: [
+    {
+      type: "grid",
+      flow_from: [
+        { stat_energy_from: "sensor.compteur_electrique_easf01", stat_cost: null, entity_energy_price: null, number_energy_price: 0.1356 },
+        { stat_energy_from: "sensor.compteur_electrique_easf02", stat_cost: null, entity_energy_price: null, number_energy_price: 0.1654 },
+        { stat_energy_from: "sensor.compteur_electrique_easf03", stat_cost: null, entity_energy_price: null, number_energy_price: 0.1536 },
+        { stat_energy_from: "sensor.compteur_electrique_easf04", stat_cost: null, entity_energy_price: null, number_energy_price: 0.1921 },
+        { stat_energy_from: "sensor.compteur_electrique_easf05", stat_cost: null, entity_energy_price: null, number_energy_price: 0.1615 },
+        { stat_energy_from: "sensor.compteur_electrique_easf06", stat_cost: null, entity_energy_price: null, number_energy_price: 0.7295 },
+      ],
+      flow_to: [],
+      cost_adjustment_day: 0.0,
+    },
+  ],
+  device_consumption: [],
+  device_consumption_water: [],
+};
+writeFixture("mono-tempo-energy", {
+  ...monoTempoReal,
+  description:
+    "Same real TEMPO install without `prices`: the Energy dashboard prices (legacy flow_from[], 6 EASF flows) win over the grid.",
+  deps: ALL_DEPS,
+  config: {},
+  fetch: "ok",
+  energy_prefs: LIVE_ENERGY_PREFS,
+});
+
 // ---------------------------------------------------------------- tri-hchp-synthetic
 // Property-style naming (research-zlinky-tic.md §3-5): exercises the OTHER
 // entity naming scheme plus the tri-only expose set.
@@ -315,6 +364,29 @@ writeFixture("mono-base-synthetic", {
   description: "Synthetic single-phase BASE install, TIC-label entity naming.",
   deps: { "mini-graph-card": true, "plotly-graph": true },
   config: { language: "en" },
+  devices: [
+    {
+      id: BASE_DEVICE,
+      manufacturer: "LiXee",
+      model: "Lixee ZLinky",
+      model_id: "ZLinky_TIC",
+      name: "linky",
+      sw_version: "4000-0017",
+    },
+  ],
+  entity_registry: baseEntities,
+  states: baseStates,
+});
+
+// ---------------------------------------------------------------- mono-base-invite (v1.4b)
+// BASE install (en), no `prices`, grid reachable: the meter cannot identify
+// the supplier -> invitation card, no price / cost card.
+writeFixture("mono-base-invite", {
+  description: "Synthetic BASE install (en) without `prices`: supplier unknown -> invitation, no price cards.",
+  deps: { "mini-graph-card": true, "plotly-graph": true, "mushroom-template-card": true },
+  config: { language: "en" },
+  fetch: "ok",
+  energy_prefs: "reject",
   devices: [
     {
       id: BASE_DEVICE,

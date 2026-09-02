@@ -9,6 +9,7 @@
  * - Prints PASS/FAIL per fixture; exits non-zero on any failure.
  */
 import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +29,27 @@ globalThis.customElements = {
 };
 globalThis.window = globalThis;
 
+/* ── v1.4 localStorage shim (in-memory; cleared before every generateAll so
+ *    the N cache never leaks between fixtures — the cache key is per
+ *    device_id and most fixtures share one). `throwingStorage` mimics a
+ *    browser whose storage accessor throws. ─────────────────────────────── */
+const memStorage = (() => {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+    clear: () => m.clear(),
+    get size() { return m.size; },
+    keys: () => [...m.keys()],
+  };
+})();
+const throwingStorage = {
+  getItem() { throw new Error("SecurityError: storage disabled"); },
+  setItem() { throw new Error("SecurityError: storage disabled"); },
+};
+globalThis.localStorage = memStorage;
+
 const mod = await import("../dist/zlinky-dashboard.js");
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
@@ -43,13 +65,96 @@ function makeHass(fixture) {
     states,
     user: { name: "Test" },
     localize: (k) => k,
+    wsCalls: [],
     async callWS(msg) {
+      this.wsCalls.push(msg);
       if (msg.type === "config/device_registry/list") return fixture.devices;
       if (msg.type === "config/entity_registry/list") return fixture.entity_registry;
       if (msg.type === "config/area_registry/list") return [];
+      // v1.4 history shim: fixture.history = {entity_id: rows[]} (WS compressed
+      // rows {s, lu}), "error" to fail the call, "hang" to never resolve
+      // (timeout path), absent = empty history (no slot -> N = 0).
+      if (msg.type === "history/history_during_period") {
+        if (fixture.history === "error") throw new Error("history unavailable");
+        if (fixture.history === "hang") return new Promise(() => {});
+        const h = fixture.history ?? {};
+        const out = {};
+        for (const eid of msg.entity_ids ?? []) if (h[eid]) out[eid] = h[eid];
+        return out;
+      }
+      // v1.4b energy/get_prefs shim: fixture.energy_prefs = object | "reject"
+      // (default: {code:'not_found'} like a never-configured Energy
+      // dashboard) | "timeout" (never resolves).
+      if (msg.type === "energy/get_prefs") {
+        if (fixture.energy_prefs === "timeout") return new Promise(() => {});
+        if (!fixture.energy_prefs || fixture.energy_prefs === "reject") throw { code: "not_found", message: "No prefs" };
+        return fixture.energy_prefs;
+      }
       throw new Error(`unexpected callWS: ${msg.type}`);
     },
   };
+}
+
+/* ── v1.4b fetch / storage shims for the tariff grid ─────────────────────── */
+// fix round 1 (CI time-bomb): every price assertion runs against a FROZEN copy of
+// the grid (test/grid-frozen.json — never touched by update-tariffs.yml),
+// injected through fetch / cache / `io.bundled`. The LIVE file is only checked
+// for validity and for being in sync with the bundled block.
+const GRID = JSON.parse(readFileSync(join(here, "grid-frozen.json"), "utf8"));
+const GRID_LIVE = JSON.parse(readFileSync(join(here, "..", "tariffs", "fr-edf-tarif-bleu.json"), "utf8"));
+/** fetch shim: mode = "ok" | "404" | "invalid_json" | "bad_schema" | "timeout" | "throw".
+ *  The returned function records every call in `.calls` (spy). */
+function makeFetch(mode, gridJson = GRID) {
+  const fn = (url, init) => {
+    fn.calls.push({ url, init });
+    if (mode === "throw") return Promise.reject(new TypeError("Failed to fetch"));
+    if (mode === "timeout") {
+      return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(new Error("AbortError"))));
+    }
+    const body = mode === "ok" ? gridJson : mode === "bad_schema" ? { ...gridJson, schema: 2 } : null;
+    return Promise.resolve({
+      ok: mode !== "404",
+      status: mode === "404" ? 404 : 200,
+      json: () => (mode === "invalid_json" ? Promise.reject(new SyntaxError("Unexpected token")) : Promise.resolve(body)),
+    });
+  };
+  fn.calls = [];
+  return fn;
+}
+/** storage shim: "memory" | "throw" | "none" */
+function makeStorage(mode = "memory") {
+  if (mode === "none") return null;
+  if (mode === "throw") return { getItem() { throw new Error("SecurityError"); }, setItem() { throw new Error("QuotaExceeded"); } };
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), _m: m };
+}
+
+/** v1.4: synthetic 3-day history in the WS compressed format. SINSTS is a
+ *  step function sampled every 60 s (`sinstsAt(tMs)` -> VA), CCASN = the
+ *  exact time-weighted mean of the ACTIVE power over each half-hour, i.e.
+ *  P = √(S̄² − N²) with S̄ the mean VA of the slot, published `lag` ms after
+ *  the slot end. `nOf(slotEnd)` -> the non-active VAR to bake into P. */
+function synthHistory({ P, now, days = 3, sinstsAt, nOf, lag = 4 * 60 * 1000, slots }) {
+  const S = 1.8e6;
+  const start = now - days * 24 * 3600 * 1000;
+  const sinsts = [];
+  const sv = (t) => Math.round(sinstsAt(t));
+  for (let t = start; t <= now; t += 60 * 1000) sinsts.push({ s: String(sv(t)), lu: t / 1000 });
+  const ccasn = [];
+  const firstEnd = Math.ceil(start / S) * S + S;
+  let count = 0;
+  for (let end = firstEnd; end + lag <= now; end += S) {
+    if (slots !== undefined && count >= slots) break;
+    // exact time-weighted mean of the step function over [end - S, end[
+    let acc = 0;
+    for (let t = end - S; t < end; t += 60 * 1000) acc += sv(t) * 60 * 1000;
+    const sMean = acc / S;
+    const n = nOf(end);
+    const p = Math.sqrt(Math.max(0, sMean * sMean - n * n));
+    ccasn.push({ s: String(Math.round(p)), lu: (end + lag) / 1000 });
+    count++;
+  }
+  return { [`${P}sinsts`]: sinsts, [`${P}ccasn`]: ccasn };
 }
 
 function setDeps(deps) {
@@ -161,6 +266,21 @@ function assert(cond, msg) {
  */
 async function generateAll(fixture) {
   setDeps(fixture.deps ?? {});
+  memStorage.clear();
+  // v1.4b: per-fixture network / storage (default: repository unreachable,
+  // memory storage) — restored after the run.
+  const prevFetch = globalThis.fetch;
+  const prevStorage = globalThis.localStorage;
+  globalThis.fetch = makeFetch(fixture.fetch ?? "404");
+  globalThis.localStorage = fixture.storage ? makeStorage(fixture.storage) : memStorage;
+  try {
+    return await generateAllInner(fixture);
+  } finally {
+    globalThis.fetch = prevFetch;
+    globalThis.localStorage = prevStorage;
+  }
+}
+async function generateAllInner(fixture) {
   const hass = makeHass(fixture);
   // dep_wait_ms: 50 keeps the run fast when a dep is absent (the shim's
   // whenDefined never resolves, so absent deps otherwise cost the full
@@ -177,6 +297,12 @@ async function generateAll(fixture) {
     }
   }
   const everything = [dash, ...viewConfigs.values()];
+  if (process.env.ZL_DUMP && process.env.ZL_DUMP === fixture.__name) {
+    const v = process.env.ZL_DUMP_VIEW;
+    console.log(JSON.stringify(v ? viewConfigs.get(v) : Object.fromEntries(viewConfigs), null, 1));
+    console.log("PRICING", JSON.stringify(dash.views[0]?.strategy?.discovery?.pricing));
+    process.exit(0);
+  }
   return {
     hass,
     dash,
@@ -189,6 +315,13 @@ async function generateAll(fixture) {
 /* ── invariants asserted on EVERY fixture ────────────────────────────────── */
 function commonAssertions(name, fixture, gen) {
   const { hass, allCards, allRefs } = gen;
+
+  // 0. D5: every mini-graph-card carries an explicit line_width <= 2 (the
+  //    card default is 5 — a heavy stroke).
+  for (const c of allCards.filter((c) => c.type === "custom:mini-graph-card")) {
+    assert(Number.isFinite(c.line_width) && c.line_width <= 2,
+      `${name}: mini-graph-card "${c.name}" must set line_width <= 2 (got ${c.line_width})`);
+  }
 
   // 1. Every entity reference resolves to a real state (except Plotly's
   //    synthetic entity:"" traces, which must carry their own x/y data).
@@ -277,10 +410,11 @@ const EXPECTATIONS = {
       "mono-tempo-real: gauge must stay in the hero with mushroom present (max 6000, 3600/5100)");
     const big = collectCards(ov).find(
       (c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:flash" && c.entity === `${P}sinsts`);
-    assert(big && big.primary.includes("| int(0) }} VA") && big.multiline_secondary === true &&
+    assert(big && big.primary.includes("'≈ ' ~") && big.primary.includes("~ ' W')") && big.primary.endsWith("else '—' }}") && big.secondary.includes("VA · ") &&
+      big.multiline_secondary === true &&
       big.icon_color.includes("5100") && big.icon_color.includes("3600") &&
       big.color === big.icon_color && big.secondary.includes("6 kVA") && big.secondary.includes("marge"),
-      "mono-tempo-real: big-number now-power card missing/wrong (thresholds 3600/5100, share-of-contract secondary)");
+      "mono-tempo-real: big-number now-power card missing/wrong (v1.4: ≈ W primary, VA + share-of-contract secondary, thresholds 3600/5100)");
     const statCards = collectCards(ov).filter((c) => c.type === "statistic");
     assert(statCards.length >= 2 && statCards.every((c) => c.entity === `${P}east`),
       "mono-tempo-real: today/month statistic cards on EAST missing");
@@ -350,7 +484,7 @@ const EXPECTATIONS = {
     assert(ovHeads.join("|") === "Ma puissance|Mon tarif|Mon énergie|Mon compteur",
       `mono-tempo-real: overview headings wrong/ordered wrong: ${ovHeads.join("|")}`);
     assert(!collectCards(ov).some(isLegacyHeading), "mono-tempo-real: no `## ` markdown group heading may remain in the overview");
-    for (const s of ["La couleur Tempo décide du prix", "depuis minuit", "ce que surveille votre disjoncteur",
+    for (const s of ["La couleur Tempo décide du prix", "depuis minuit", "ce que voit le disjoncteur",
                      "colorée selon votre abonnement", "plus forte puissance appelée", "registre de statut"]) {
       assert(ovJson.includes(s), `mono-tempo-real: overview caption "${s}…" missing`);
     }
@@ -375,7 +509,7 @@ const EXPECTATIONS = {
     const powJson = JSON.stringify(pow);
     assert(!collectCards(pow).some((c) => c.name === "Consommation moyenne par demi-heure"),
       "mono-tempo-real: the standalone CCASN sparkline must be dropped in mono (CCASN is a Conso live trace)");
-    assert(headings(pow).join("|") === "En direct|Qualité du réseau|Mes records",
+    assert(headings(pow).join("|") === "En direct|Ma puissance réelle|Qualité du réseau|Mes records",
       `mono-tempo-real: power view headings wrong: ${headings(pow).join("|")}`);
     for (const s of ["trait plein", "Charge moyenne 30 min", "ampères", "230 V", "PCOUP pour savoir"]) {
       assert(powJson.includes(s), `mono-tempo-real: power view heading/caption "${s}…" missing`);
@@ -383,7 +517,7 @@ const EXPECTATIONS = {
 
     // v1.2 energy view: group headings + tariff-aware captions
     const enJson = JSON.stringify(viewConfigs.get("energie"));
-    assert(headings(viewConfigs.get("energie")).join("|") === "Jour par jour|Mois par mois|Le coût",
+    assert(headings(viewConfigs.get("energie")).join("|") === "Jour par jour|Mois par mois|Mes coûts",
       `mono-tempo-real: energy view headings wrong: ${headings(viewConfigs.get("energie")).join("|")}`);
     for (const s of ["découpée par couleur et période", "Chaque barre = un mois", "pas une facture"]) {
       assert(enJson.includes(s), `mono-tempo-real: energy view heading/caption "${s}…" missing`);
@@ -445,9 +579,11 @@ const EXPECTATIONS = {
     // v1.1 prices table: all 6 tempo prices, current period highlighted from RTE
     const prices = detCards.find((c) => c.type === "markdown" && /tarifs|prices/i.test(c.title ?? ""));
     assert(prices, "mono-tempo-real: 'Mes tarifs' table missing");
-    for (const v of ["0.1296", "0.1609", "0.1486", "0.1894", "0.1568", "0.7562", "12.86"]) {
+    // fix round 1: prices are locale-formatted (fr comma, 4 decimals; subscription 2 decimals)
+    for (const v of ["| 0,1296 |", "| 0,1609 |", "| 0,1486 |", "| 0,1894 |", "| 0,1568 |", "| 0,7562 |", "**12,86**"]) {
       assert(prices && prices.content.includes(v), `mono-tempo-real: price ${v} missing from the table`);
     }
+    assert(prices && !/\| \d+\.\d+ \|/.test(prices.content), "mono-tempo-real: fr table must not contain raw dotted numbers");
     assert(prices && prices.content.includes("is_state('binary_sensor.rte_tempo_heures_creuses'") &&
       prices.content.includes("couleur_actuelle") && prices.content.includes("**⚡"),
       "mono-tempo-real: prices table must highlight the current period from RTE Tempo");
@@ -461,6 +597,11 @@ const EXPECTATIONS = {
     // deps present -> custom cards used
     assert(allCards.some((c) => c.type === "custom:mini-graph-card"), "mono-tempo-real: mini-graph cards expected");
     assert(allCards.some((c) => c.type === "custom:plotly-graph"), "mono-tempo-real: plotly cards expected");
+    // thin strokes (user 2026-09-02): every mini-graph-card sets line_width <= 2 (the card default, 5, is heavy)
+    for (const c of allCards.filter((c) => c.type === "custom:mini-graph-card")) {
+      assert(typeof c.line_width === "number" && c.line_width <= 2,
+        `mono-tempo-real: mini-graph '${c.name}' must set line_width <= 2 (got ${c.line_width})`);
+    }
   },
 
   "mono-tempo-nodeps": async (fixture, gen) => {
@@ -510,8 +651,8 @@ const EXPECTATIONS = {
     // fix round 1 v1.2: the gauge fallback must still carry the expl.sinsts
     // explanation (as an italic caption — no mushroom secondary to host it)
     assert(collectCards(ov).some((c) => c.type === "markdown" &&
-      /ce que surveille votre disjoncteur/.test(c.content ?? "")),
-      "mono-tempo-nodeps: expl.sinsts caption expected under the gauge fallback");
+      /ce que voit le disjoncteur/.test(c.content ?? "")),
+      "mono-tempo-nodeps: watts/gauge caption expected under the gauge fallback");
     const ovRec = collectCards(ov).find((c) => c.type === "markdown" && /SMAXSN/.test(c.content ?? ""));
     assert(ovRec && ovRec.content.includes("100 *"),
       "mono-tempo-nodeps: pedagogic SMAXSN markdown fallback expected on overview");
@@ -548,7 +689,7 @@ const EXPECTATIONS = {
     assert(idMd && idMd.content.includes(`states('${P}site_id')`) && /point de livraison/i.test(idMd.content),
       "mono-tempo-no-rte: markdown identity fallback must keep the explanations");
     const prices = detCards.find((c) => c.type === "markdown" && /tarifs|prices/i.test(c.title ?? ""));
-    assert(prices && prices.content.includes("0.7562") &&
+    assert(prices && prices.content.includes("0,7562") &&
       prices.content.includes(`states('${P}current_price')`) && prices.content.includes("**⚡"),
       "mono-tempo-no-rte: prices table must highlight the current period from LTARF");
     const rec = detCards.find((c) => c.type === "markdown" && /SMAXSN/.test(c.content ?? ""));
@@ -593,7 +734,7 @@ const EXPECTATIONS = {
       daily.entities[1].marker.color === "#e6550d",
       "tri-hchp-synthetic: HC/HP daily traces wrong");
     // prices configured -> cost card with store_var/map_y_numbers total
-    const cost = collectCards(en).find((c) => c.type === "custom:plotly-graph" && /Coût|cost/i.test(c.title ?? ""));
+    const cost = collectCards(en).find((c) => c.type === "custom:plotly-graph" && /Coût|cost/i.test(c.title ?? "") && c.hours_to_show === "13M");
     assert(cost, "tri-hchp-synthetic: cost card missing despite configured prices");
     const totalTrace = cost.entities[cost.entities.length - 1];
     assert(totalTrace.mode === "text" && JSON.stringify(totalTrace.filters).includes("map_y_numbers") &&
@@ -604,12 +745,12 @@ const EXPECTATIONS = {
     // current period highlighted from LTARF ('lhc' flag)
     const det = viewConfigs.get("compteur");
     const prices = collectCards(det).find((c) => c.type === "markdown" && /tarifs|prices/i.test(c.title ?? ""));
-    assert(prices && prices.content.includes("0.2068") && prices.content.includes("0.27"),
-      "tri-hchp-synthetic: prices table must list the HC and HP prices");
+    assert(prices && prices.content.includes("| 0,2068 |") && prices.content.includes("| 0,2700 |"),
+      "tri-hchp-synthetic: prices table must list the HC and HP prices (fr comma, 4 decimals — fix round 1)");
     assert(prices && prices.content.includes("lhc") && prices.content.includes("{% if lhc %}") &&
-      prices.content.includes("{% if not lhc %}") && prices.content.includes("**⚡"),
+      prices.content.includes("{% if lok and not lhc %}") && prices.content.includes("**⚡"),
       "tri-hchp-synthetic: prices table must highlight HC vs HP from LTARF");
-    assert(prices && prices.content.includes("12.86") && !/\| [^|]*12\.86[^|]*\|/.test(prices.content),
+    assert(prices && prices.content.includes("**12,86**") && !/\| [^|]*12,86[^|]*\|/.test(prices.content),
       "tri-hchp-synthetic: subscription must be below the table, not under the €/kWh header");
   },
 
@@ -637,10 +778,147 @@ const EXPECTATIONS = {
       /device_id/.test(cards[0].content),
       "no-zlinky: setup markdown must explain the LiXee search and the device_id override");
   },
+
+  // ── v1.4b: prices from the public EDF grid (supplier presumed) ──────────
+  "mono-tempo-grid": async (fixture, gen) => {
+    const { dash, viewConfigs } = gen;
+    const pr = dash.views[0].strategy.discovery.pricing;
+    assert(pr && pr.source === "grid" && pr.reason === "grid" && pr.supplier_assumed === true && pr.energy_match === false,
+      `mono-tempo-grid: pricing wrong ${JSON.stringify(pr)}`);
+    assert(pr.prices.tempo.hp_rouge === 0.7295 && pr.prices.subscription_monthly === 15.8 && pr.grid_meta.kva === "6" &&
+      pr.grid_meta.origin === "fetch" && pr.grid_meta.applicable_from === "2026-08-01",
+      "mono-tempo-grid: grid prices / meta wrong");
+    const ov = viewConfigs.get("apercu");
+    const sec = sectionsOf(ov).find((s) => s.cards[0].heading === "Mon tarif");
+    assert(sec, "mono-tempo-grid: « Mon tarif » section missing");
+    const subIdx = sec.cards.findIndex((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign");
+    const sub = sec.cards[subIdx];
+    assert(sub, "mono-tempo-grid: subscription mushroom card missing");
+    assert(sub.primary === "EDF Tarif Bleu · Option Tempo · 6 kVA", `mono-tempo-grid: primary ${sub.primary}`);
+    for (const frag of ["15,80 € TTC/mois · 189,60 €/an", "HP Bleu → 0,1654 €/kWh", "HC Rouge → 0,1615 €/kWh",
+      "grille du 01/08/2026", "fournisseur présumé", "en ce moment :", "{% else %}—{% endif %}"]) {
+      assert(sub.secondary.includes(frag), `mono-tempo-grid: subscription secondary lacks "${frag}"`);
+    }
+    assert(sub.multiline_secondary === true && sub.icon_color === "blue" && sub.badge_icon === "mdi:help-circle-outline" &&
+      sub.badge_color === "amber" && sub.tap_action.action === "url" && sub.tap_action.url_path === GRID.source_url,
+      "mono-tempo-grid: subscription card attributes wrong");
+    assert(sub.entity === "sensor.compteur_electrique_current_price", "mono-tempo-grid: subscription card must re-render on LTARF");
+    const cap = sec.cards[subIdx + 1];
+    assert(cap && cap.type === "markdown" && cap.content.includes("grille publique EDF"),
+      "mono-tempo-grid: subscription caption missing");
+    assert(!/supplier: edf_trv/.test(JSON.stringify(ov)), "mono-tempo-grid: no invitation card expected");
+    assert(!collectCards(ov).some((c) => c.type === "markdown" && /Vos tarifs/.test(c.title ?? "")),
+      "mono-tempo-grid: no invitation card expected (title)");
+    // overview chips count unchanged (price chips live in the energy view)
+    const ovChips = collectCards(ov).filter((c) => c.type === "custom:mushroom-chips-card");
+    assert(ovChips.length === 1 && ovChips[0].chips.length === 7, "mono-tempo-grid: overview STGE chips changed");
+
+    const en = viewConfigs.get("energie");
+    assert(headings(en).join("|") === "Jour par jour|Mois par mois|Mes coûts", `mono-tempo-grid: energy headings ${headings(en).join("|")}`);
+    const costSec = sectionsOf(en).find((s) => s.cards[0].heading === "Mes coûts");
+    const chips = costSec.cards.find((c) => c.type === "custom:mushroom-chips-card");
+    assert(chips && chips.alignment === "start" && chips.chips.length === 6, "mono-tempo-grid: 6 price chips expected");
+    assert(chips.chips.map((c) => c.icon_color).join(",") === "blue,blue,grey,grey,red,red", "mono-tempo-grid: chip colors wrong");
+    assert(chips.chips[0].content.includes("HC Bleu 0,1356 €") && chips.chips[0].content.includes("⚡") &&
+      chips.chips[0].content.includes("{{ '⚡ ' if (") && chips.chips[0].icon === "mdi:circle" &&
+      chips.chips[0].tap_action.action === "more-info" && chips.chips[5].content.includes("HP Rouge 0,7295 €"),
+      "mono-tempo-grid: chip contents wrong");
+    assert(costSec.cards.indexOf(chips) === 1, "mono-tempo-grid: chips must come first in « Mes coûts »");
+    assert(!collectCards(en).some((c) => c.type === "energy-date-selection" || c.type === "energy-sources-table"),
+      "mono-tempo-grid: native energy cards must not appear (prefs rejected)");
+    const dailyCost = costSec.cards.find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "7d");
+    assert(dailyCost && dailyCost.title === "Coût par jour (7 j)" && dailyCost.refresh_interval === 60 &&
+      dailyCost.defaults.entity.xperiod === 86400000 && dailyCost.defaults.entity.xperiodalignment === "middle" &&
+      dailyCost.layout.yaxis.tickformat === ".2f" && dailyCost.layout.yaxis.rangemode === "tozero",
+      "mono-tempo-grid: daily cost card config wrong");
+    const priced = dailyCost.entities.slice(0, -1);
+    assert(priced.length === 6 && priced.every((e, i) => e.period === "day" && e.statistic === "sum" &&
+      JSON.stringify(e.filters) === JSON.stringify(["delta", { multiply: [0.1356, 0.1654, 0.1536, 0.1921, 0.1615, 0.7295][i] }, { store_var: `cost_${i}` }])),
+      "mono-tempo-grid: daily cost traces wrong");
+    const dTotal = dailyCost.entities[6];
+    const dExpr = dTotal.filters[1].map_y_numbers;
+    assert(dTotal.period === "day" && dTotal.texttemplate === "<b>%{y:.2f} €</b>" &&
+      dExpr === [0, 1, 2, 3, 4, 5].map((i) => `vars.cost_${i}.ys[i]`).join(" + ") && !dExpr.includes("15.8"),
+      "mono-tempo-grid: daily total trace wrong (subscription must be excluded)");
+    const monthlyCost = costSec.cards.find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "13M");
+    assert(monthlyCost && monthlyCost.entities[6].filters[1].map_y_numbers.endsWith(" + 15.8") &&
+      monthlyCost.entities.every((e) => e.period === "month"),
+      "mono-tempo-grid: monthly cost card must keep the subscription");
+    assert(costSec.cards.indexOf(dailyCost) < costSec.cards.indexOf(monthlyCost), "mono-tempo-grid: daily cost before monthly");
+    const mCap = costSec.cards[costSec.cards.indexOf(monthlyCost) + 1];
+    assert(mCap.type === "markdown" && mCap.content.includes("Prix : grille EDF Tarif Bleu du 01/08/2026."),
+      "mono-tempo-grid: monthly caption must name the source");
+    const dCap = costSec.cards[costSec.cards.indexOf(dailyCost) + 1];
+    assert(dCap.type === "markdown" && dCap.content.includes("abonnement exclu"), "mono-tempo-grid: daily caption wrong");
+
+    const det = viewConfigs.get("compteur");
+    const table = collectCards(det).find((c) => c.type === "markdown" && /Mes tarifs/.test(c.title ?? ""));
+    assert(table && table.content.includes("Source : grille EDF Tarif Bleu du 01/08/2026") &&
+      table.content.includes(`([PDF](${GRID.source_url}))`) &&
+      table.content.includes("non identifiable par le compteur (NGTF = TEMPO)") &&
+      table.content.includes("| 0,7295 |") && table.content.includes("**15,80**"),
+      "mono-tempo-grid: details prices table enrichment wrong");
+  },
+
+  // ── v1.4b: Energy dashboard prices win over the grid ────────────────────
+  "mono-tempo-energy": async (fixture, gen) => {
+    const { dash, viewConfigs } = gen;
+    const pr = dash.views[0].strategy.discovery.pricing;
+    assert(pr.source === "energy" && pr.energy_match === true && pr.supplier_assumed === false && pr.grid_meta === null,
+      `mono-tempo-energy: pricing wrong ${JSON.stringify(pr)}`);
+    assert(pr.prices.tempo.hc_bleu === 0.1356 && pr.prices.tempo.hp_rouge === 0.7295 && pr.prices.subscription_monthly === undefined,
+      "mono-tempo-energy: prices from prefs wrong");
+    const ov = viewConfigs.get("apercu");
+    const sub = collectCards(ov).find((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign");
+    assert(sub && sub.primary === "Mes prix (tableau Énergie) · Option Tempo · 6 kVA", `mono-tempo-energy: primary ${sub && sub.primary}`);
+    assert(!sub.secondary.includes("€/mois") && sub.secondary.includes("prix de votre tableau de bord Énergie") &&
+      sub.secondary.includes("HP Bleu → 0,1654 €/kWh") && sub.badge_icon === undefined && sub.badge_color === undefined &&
+      sub.tap_action.action === "navigate" && sub.tap_action.navigation_path === "/energy",
+      "mono-tempo-energy: subscription card wrong");
+    const sec = sectionsOf(ov).find((s) => s.cards[0].heading === "Mon tarif");
+    const cap = sec.cards[sec.cards.indexOf(sub) + 1];
+    assert(cap.type === "markdown" && cap.content.includes("tableau de bord Énergie"), "mono-tempo-energy: caption wrong");
+    const en = viewConfigs.get("energie");
+    const costSec = sectionsOf(en).find((s) => s.cards[0].heading === "Mes coûts");
+    const i = costSec.cards.findIndex((c) => c.type === "energy-date-selection");
+    assert(i > 0 && costSec.cards[i + 1].type === "energy-sources-table" &&
+      costSec.cards[i + 1].title === "Détail kWh et € par période" && costSec.cards[i - 1].type === "custom:mushroom-chips-card",
+      "mono-tempo-energy: native energy cards must follow the chips");
+    assert(costSec.cards.some((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "7d") &&
+      costSec.cards.some((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "13M"),
+      "mono-tempo-energy: both cost plotly cards expected");
+    const mCap = costSec.cards[costSec.cards.findIndex((c) => c.hours_to_show === "13M") + 1];
+    assert(mCap.content.includes("Prix : tableau de bord Énergie."), "mono-tempo-energy: monthly caption source wrong");
+    const table = collectCards(viewConfigs.get("compteur")).find((c) => c.type === "markdown" && /Mes tarifs/.test(c.title ?? ""));
+    assert(table && table.content.includes("Source : votre tableau de bord Énergie") && !table.content.includes("Fournisseur :") &&
+      !table.content.includes("Abonnement"), "mono-tempo-energy: details table wrong");
+  },
+
+  // ── v1.4b: BASE, supplier unknown -> invitation, no price cards ─────────
+  "mono-base-invite": async (fixture, gen) => {
+    const { dash, viewConfigs } = gen;
+    const pr = dash.views[0].strategy.discovery.pricing;
+    assert(pr.source === null && pr.prices === null && pr.reason === "supplier_unknown", `mono-base-invite: pricing ${JSON.stringify(pr)}`);
+    const ov = viewConfigs.get("apercu");
+    const inv = collectCards(ov).find((c) => c.type === "markdown" && c.title === "💡 Your prices");
+    assert(inv && inv.content.includes("`supplier: edf_trv`") && inv.content.includes("**Energy** dashboard"),
+      "mono-base-invite: invitation card missing / wrong");
+    const sec = sectionsOf(ov).find((s) => s.cards[0].heading === "My tariff");
+    assert(sec && sec.cards.includes(inv), "mono-base-invite: invitation must live in « My tariff »");
+    assert(!collectCards(ov).some((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign"),
+      "mono-base-invite: no subscription card expected");
+    const en = viewConfigs.get("energie");
+    assert(headings(en).join("|") === "Day by day|Month by month", `mono-base-invite: energy headings ${headings(en).join("|")}`);
+    assert(!collectCards(en).some((c) => c.type === "custom:mushroom-chips-card" || /cost/i.test(c.title ?? "")),
+      "mono-base-invite: no chips / cost card expected");
+    assert(!collectCards(viewConfigs.get("compteur")).some((c) => c.type === "markdown" && /My prices/.test(c.title ?? "")),
+      "mono-base-invite: no prices table expected");
+  },
 };
 
 /* ── runner ──────────────────────────────────────────────────────────────── */
-const order = ["mono-tempo-real", "tri-hchp-synthetic", "mono-base-synthetic", "mono-tempo-nodeps", "mono-tempo-no-rte", "no-zlinky"];
+const order = ["mono-tempo-real", "tri-hchp-synthetic", "mono-base-synthetic", "mono-tempo-nodeps", "mono-tempo-no-rte", "no-zlinky",
+  "mono-tempo-grid", "mono-tempo-energy", "mono-base-invite"];
 const available = readdirSync(fixturesDir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""));
 let failedFixtures = 0;
 
@@ -651,6 +929,7 @@ for (const name of order) {
     continue;
   }
   const fixture = JSON.parse(readFileSync(join(fixturesDir, `${name}.json`), "utf8"));
+  fixture.__name = name;
   failures = [];
   checks = 0;
   try {
@@ -947,7 +1226,7 @@ for (const name of order) {
     const ovJson = JSON.stringify(ovEn);
     assert(headings(ovEn).join("|") === "My power|My tariff|My energy|My meter",
       `en-run: overview headings wrong: ${headings(ovEn).join("|")}`);
-    for (const s of ["what your breaker watches", "The Tempo colour sets", "since midnight",
+    for (const s of ["what the breaker sees", "The Tempo colour sets", "since midnight",
                      "coloured against your contract", "highest power drawn", "of your 6 kVA subscription",
                      "Today's peak", "Yesterday's peak", "status register", "Breaker closed",
                      "8 virtual relays", "of your 6 kVA contract", "VA headroom"]) {
@@ -958,7 +1237,7 @@ for (const name of order) {
       "en-run: heading badges must use the en badge strings");
     const powEn = viewConfigs.get("puissance");
     const powJson = JSON.stringify(powEn);
-    assert(headings(powEn).join("|") === "Live|Grid quality|My records",
+    assert(headings(powEn).join("|") === "Live|My real power|Grid quality|My records",
       `en-run: power headings wrong: ${headings(powEn).join("|")}`);
     assert(!powJson.includes("Average consumption per half-hour"),
       "en-run: standalone CCASN sparkline must be dropped in mono");
@@ -968,7 +1247,7 @@ for (const name of order) {
     }
     const enEn = viewConfigs.get("energie");
     const enJson = JSON.stringify(enEn);
-    assert(headings(enEn).join("|") === "Day by day|Month by month|The cost",
+    assert(headings(enEn).join("|") === "Day by day|Month by month|My costs",
       `en-run: energy headings wrong: ${headings(enEn).join("|")}`);
     for (const s of ["split by colour and period", "Each bar = one month", "not a bill"]) {
       assert(enJson.includes(s), `en-run: energy heading/caption "${s}…" missing`);
@@ -1287,9 +1566,9 @@ for (const name of order) {
 
     // 6. hero graph gated on mini-graph-card
     const hero = s1 && s1.cards.find((c) => c.type === "custom:mini-graph-card");
-    assert(hero && hero.name === "Puissance totale (24 h)" && hero.hours_to_show === 24 && hero.points_per_hour === 6 &&
+    assert(hero && hero.name === "Puissance totale (24 h)" && hero.hours_to_show === 24 && hero.points_per_hour === 3 &&
       hero.aggregate_func === "max" && hero.show.fill === "fade" && hero.show.points === "hover" && hero.show.state === true &&
-      hero.align_state === "center" && hero.font_size === 120 && hero.min_bound_range === 1500 && hero.line_width === 3 &&
+      hero.align_state === "center" && hero.font_size === 120 && hero.min_bound_range === 1500 && hero.line_width === 2 &&
       JSON.stringify(hero.entities) === JSON.stringify([{ entity: `${P}sinsts`, name: "Puissance apparente" }]) &&
       hero.color_thresholds_transition === "smooth" && hero.grid_options.columns === "full" &&
       JSON.stringify(hero.color_thresholds.map((c) => c.value)) === "[0,2700,3600,5100]" &&
@@ -1437,7 +1716,7 @@ for (const name of order) {
       live.cards[3].type === "custom:plotly-graph" && isCaption(live.cards[4]),
       "v13 #15: 'En direct' = Conso live + caption, then Plotly + caption");
     assert(conso && conso.hours_to_show === 6 && conso.points_per_hour === 4 && conso.aggregate_func === "avg" &&
-      conso.smoothing === true && conso.line_width === 3 && conso.height === 180 && conso.icon === "mdi:pulse" &&
+      conso.smoothing === true && conso.line_width === 2 && conso.height === 180 && conso.icon === "mdi:pulse" &&
       JSON.stringify(conso.show) === JSON.stringify({ points: true, legend: true, labels: true, extrema: true, average: false, fill: false, state: true }) &&
       conso.grid_options.columns === "full",
       "v13 #15: Conso live mini-graph options wrong");
@@ -1522,13 +1801,18 @@ for (const name of order) {
       "chip.overvoltage_short", "chip.cover_ok", "chip.cover_alert", "chip.cover_short", "chip.clock_ok",
       "chip.clock_alert", "chip.clock_short", "chip.consumer", "chip.producer", "chip.producer_injecting",
       "chip.mode_short", "chip.peak_none", "chip.peak_notice", "chip.peak_active", "chip.peak_short", "chip.unknown",
-      "chip.unknown_all", "chip.relays_none", "chip.relays_closed", "chip.relays_short", "expl.relais"];
+      "chip.unknown_all", "chip.relays_none", "chip.relays_closed", "chip.relays_short", "expl.relais",
+      // v1.4b (§3)
+      "card.subscription", "card.kwh_prices", "card.energy_table", "card.daily_cost", "sub.option_tempo", "sub.title_energy",
+      "sub.monthly", "sub.now", "sub.per_kwh", "sub.src_grid", "sub.src_energy", "sub.assumed", "expl.subscription_grid",
+      "expl.daily_cost", "expl.cost_source", "src.grid", "src.energy", "invite.trv", "invite.generic", "invite.title",
+      "price.src_grid", "price.src_energy", "price.supplier_unknown"];
     for (const k of ["card.no_fault", "expl.meter_health", "expl.power24", "card.power_24h"]) {
       assert(tFr(k) === k && tEn(k) === k, `v13 #20: orphan key ${k} (dead meter-health / power24 builders) must be gone`);
     }
     assert(!readFileSync(join(here, "..", "dist", "zlinky-dashboard.js"), "utf8").includes("meterHealthJinja"),
       "v13 #20: dead meterHealthJinja must be deleted");
-    const sameInBoth = ["trace.phase", "chip.mode_short"]; // "Phase {n}" / "Mode" are legitimately identical
+    const sameInBoth = ["trace.phase", "chip.mode_short", "sub.per_kwh"]; // "Phase {n}" / "Mode" are legitimately identical
     for (const k of newKeys) {
       assert(tFr(k) !== k && tEn(k) !== k && (sameInBoth.includes(k) || tFr(k) !== tEn(k)),
         `v13 #20: i18n key ${k} missing or identical in fr/en`);
@@ -1547,8 +1831,8 @@ for (const name of order) {
     const hacs = JSON.parse(readFileSync(join(here, "..", "hacs.json"), "utf8"));
     const changelog = readFileSync(join(here, "..", "CHANGELOG.md"), "utf8");
     const readme = readFileSync(join(here, "..", "README.md"), "utf8");
-    assert(mod.VERSION === "1.3.0" && pkg.version === "1.3.0", "v13 #21: VERSION / package.json must be 1.3.0");
-    assert(/^## \[?1\.3\.0/m.test(changelog), "v13 #21: CHANGELOG needs a 1.3.0 block");
+    assert(mod.VERSION === pkg.version, "v13 #21: VERSION and package.json must agree");
+    assert(/^## \[?1\.3\.0/m.test(changelog), "v13 #21: CHANGELOG keeps its 1.3.0 block");
     assert(hacs.homeassistant === "2024.11.0", "v13 #21: hacs.json floor must be 2024.11.0");
     assert(/use_sections/.test(readme) && /2024\.11/.test(readme) && /use_sections:\s*false/.test(readme),
       "v13 #21: README must document use_sections (default true, 2024.11 floor, opt-out)");
@@ -1562,6 +1846,935 @@ for (const name of order) {
     for (const f of failures) console.error(`   - ${f}`);
   } else {
     console.log(`PASS unit-tests-v13 (${checks} assertions)`);
+  }
+}
+
+/* ── v1.4 PART A: watts (D0 a-d) + cos φ (D0-e) ─────────────────────────── */
+{
+  failures = [];
+  checks = 0;
+  const P = "sensor.compteur_electrique_";
+  const base = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
+  const NOW = Date.parse("2026-09-02T10:07:00Z");
+  const N0 = 424;
+  // S varies through the day (500 -> 1500 VA staircase every 2 h + a 15-min
+  // step inside slots) so the time-weighted mean is really exercised.
+  const sAt = (t) => 500 + 250 * (Math.floor(t / 7.2e6) % 5) + (Math.floor(t / 9e5) % 2 ? 120 : 0) + 37 * (Math.floor(t / 1.8e6) % 7);
+  const histOk = synthHistory({ P, now: NOW, sinstsAt: sAt, nOf: () => N0 });
+  const withHistory = (fx, history, cfg = {}) => {
+    const f = structuredClone(fx);
+    f.history = history;
+    f.config = { ...(f.config ?? {}), ...cfg };
+    return f;
+  };
+  const S1of = (gen) => sectionsOf(gen.viewConfigs.get("apercu")).find((s) => s.cards[0].heading === "Ma puissance");
+  const realOf = (gen, h = "Ma puissance réelle") => sectionsOf(gen.viewConfigs.get("puissance")).find((s) => s.cards[0].heading === h);
+  const hasPy = (() => {
+    try { return spawnSync("python3", ["-c", "import jinja2"], { encoding: "utf8" }).status === 0; } catch (e) { return false; }
+  })();
+  const renderJinja = (template, states) => {
+    const r = spawnSync("python3", [join(here, "jinja-render.py")], { input: JSON.stringify({ template, states }), encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`jinja-render.py failed: ${r.stderr}`);
+    return r.stdout;
+  };
+  try {
+    // ── (a) pure estimator on synthetic history ──
+    const est = mod.computeNonActiveFromHistory(histOk[`${P}sinsts`], histOk[`${P}ccasn`]);
+    assert(Math.abs(est.n - N0) <= 1 && est.valid === true, `v14 a1: N expected ${N0} ± 1, got ${est.n} (valid=${est.valid}, slots=${est.slots.length})`);
+    assert(est.slots.length >= 120 && est.slots.every((x, i, a) => i === 0 || x.end > a[i - 1].end),
+      `v14 a1: ~144 chronological slots over 3 days (got ${est.slots.length})`);
+    assert(est.slots.every((x) => Math.abs(x.cos - Math.min(1, x.p / x.s_mean)) < 0.006 && x.n >= 0 && x.s_mean >= x.p && x.p > 0),
+      "v14 a1: every slot carries p, s_mean, n and cos = min(1, p / s_mean)");
+    assert(est.last && est.last.end === est.slots[est.slots.length - 1].end && /^2026-09-02T10:00:00/.test(est.last.end),
+      `v14 a1: last = most recent slot, end = last :00/:30 boundary <= last_changed (got ${est.last && est.last.end})`);
+    const cosSorted = est.slots.map((x) => x.cos).sort((a, b) => a - b);
+    const med = cosSorted[Math.floor((cosSorted.length - 1) / 2)];
+    assert(Math.abs(est.cos_median - med) <= 0.01 && est.cos_p25 <= est.cos_median && est.cos_median <= est.cos_p75,
+      `v14 a1: cos_median ${est.cos_median} vs expected ~${med}, p25 ${est.cos_p25} <= median <= p75 ${est.cos_p75}`);
+    // slot alignment: the CCASN change published at end + 4 min maps to `end`
+    const oneSlot = mod.computeNonActiveFromHistory(
+      [{ s: "800", lu: (NOW - 7.2e6) / 1000 }],
+      [{ s: "480", lu: (NOW - 3.6e6 + 240000) / 1000 }]);
+    const expEnd = new Date(Math.floor((NOW - 3.6e6) / 1.8e6) * 1.8e6).toISOString();
+    assert(oneSlot.slots.length === 1 && oneSlot.slots[0].end === expEnd && oneSlot.slots[0].cos === 0.6 && oneSlot.slots[0].s_mean === 800 && oneSlot.n === 0 && !oneSlot.valid,
+      `v14 a1: single slot -> end ${expEnd}, cos 0.60, S̄ 800, N invalid (< 6 slots) (${JSON.stringify(oneSlot.slots[0])})`);
+    // time-weighted mean: 400 then 1200 from mid-slot -> S̄ 800
+    assert(mod.timeWeightedMean([0, 900000], [400, 1200], 0, 1.8e6) === 800 &&
+      mod.timeWeightedMean([1000], [500], 0, 1.8e6) === null && mod.timeWeightedMean([-5, 3.6e6], [700, 900], 0, 1.8e6) === 700,
+      "v14 a1: timeWeightedMean staircase 400/1200 -> 800, no prior sample -> null, prior sample only -> constant");
+    // duplicate CCASN publications in the same slot & repeated values are not double counted
+    const dup = mod.computeNonActiveFromHistory(
+      [{ s: "800", lu: (NOW - 7.2e6) / 1000 }],
+      [{ s: "480", lu: (NOW - 3.6e6 + 60000) / 1000 }, { s: "480", lu: (NOW - 3.6e6 + 120000) / 1000 }, { s: "480", lu: (NOW - 3.6e6 + 120000) / 1000, lc: (NOW - 3.6e6 + 60000) / 1000 }]);
+    assert(dup.slots.length === 1, `v14 a1: repeated CCASN rows collapse to one slot (got ${dup.slots.length})`);
+    // fix round 1: slot snapping — a CCASN row 1 s before the boundary (HA clock fast) binds to that boundary (estimator == fn)
+    const snapEnd = Math.floor((NOW - 3.6e6) / 1.8e6) * 1.8e6;
+    const snapped = mod.computeNonActiveFromHistory([{ s: "800", lu: (NOW - 1.08e7) / 1000 }], [{ s: "480", lu: (snapEnd - 1000) / 1000 }]);
+    const notSnapped = mod.computeNonActiveFromHistory([{ s: "800", lu: (NOW - 1.08e7) / 1000 }], [{ s: "480", lu: (snapEnd - 300000) / 1000 }]);
+    assert(snapped.slots.length === 1 && snapped.slots[0].end === new Date(snapEnd).toISOString() &&
+      notSnapped.slots.length === 1 && notSnapped.slots[0].end === new Date(snapEnd - 1.8e6).toISOString(),
+      `v14 a1 (fix 1): boundary − 1 s snaps to the boundary slot, boundary − 5 min stays in the previous one (${snapped.slots[0]?.end} / ${notSnapped.slots[0]?.end})`);
+    // fix round 1: P > S̄ (noise) is CLIPPED (cos 1, n 0, kept in cos stats / last) and excluded from the N median — like the graph
+    const clipRows = synthHistory({ P, now: NOW, sinstsAt: sAt, nOf: () => N0, slots: 8 });
+    const lastRow = clipRows[`${P}ccasn`].reduce((a, r) => (r.lu > a.lu ? r : a));
+    lastRow.s = String(Number(lastRow.s) * 3); // P way above S̄ on the last slot
+    const estClip = mod.computeNonActiveFromHistory(clipRows[`${P}sinsts`], clipRows[`${P}ccasn`]);
+    const clippedSlot = estClip.slots[estClip.slots.length - 1];
+    assert(estClip.slots.length === 8 && clippedSlot.clipped === true && clippedSlot.cos === 1 && clippedSlot.n === 0 && estClip.last === clippedSlot &&
+      Math.abs(estClip.n - N0) <= 1 && estClip.valid === true && estClip.cos_p75 >= estClip.cos_median && estClip.slots.filter((x) => x.clipped).length === 1,
+      `v14 a1 (fix 1): clipped slot kept (cos 1, n 0) but N unaffected (n=${estClip.n}, slots=${estClip.slots.length}, last=${JSON.stringify(clippedSlot)})`);
+    // REST-shaped rows accepted too
+    const rest = mod.historyRows([{ state: "12", last_changed: "2026-09-02T09:00:00+00:00" }, { state: "unavailable", last_updated: "2026-09-02T09:01:00Z" }]);
+    assert(rest.length === 2 && rest[0].v === 12 && rest[1].v === null && rest[0].t === Date.parse("2026-09-02T09:00:00Z"),
+      "v14 a1: historyRows normalizes REST rows and non-numeric states");
+    // < 6 slots -> N = 0
+    const few = synthHistory({ P, now: NOW, sinstsAt: sAt, nOf: () => N0, slots: 4 });
+    const estFew = mod.computeNonActiveFromHistory(few[`${P}sinsts`], few[`${P}ccasn`]);
+    assert(estFew.n === 0 && estFew.valid === false && estFew.slots.length === 4 && estFew.cos_median !== null,
+      `v14 a2: < 6 slots -> N = 0 but slots/cos still reported (n=${estFew.n}, slots=${estFew.slots.length})`);
+    // wide IQR -> N = 0
+    const wide = synthHistory({ P, now: NOW, sinstsAt: () => 1200, nOf: (end) => ((end / 1.8e6) % 2 ? 150 : 900) });
+    const estWide = mod.computeNonActiveFromHistory(wide[`${P}sinsts`], wide[`${P}ccasn`]);
+    assert(estWide.n === 0 && estWide.valid === false && estWide.slots.length > 6,
+      `v14 a3: alternating 150/900 VAR -> IQR/median > 0.35 -> N = 0 (n=${estWide.n}, n_p25=${estWide.n_p25}, n_p75=${estWide.n_p75})`);
+    // no SINSTS sample before a slot start -> slot ignored; no history at all -> N = 0
+    const late = mod.computeNonActiveFromHistory([{ s: "800", lu: (NOW - 1.8e6 + 60000) / 1000 }], [{ s: "480", lu: (NOW - 60000) / 1000 }]);
+    assert(late.slots.length === 0 && late.n === 0, "v14 a1: slot without an initial SINSTS sample is ignored");
+    assert(mod.computeNonActiveFromHistory(undefined, null).n === 0, "v14 a1: empty history -> N = 0");
+
+    // ── estimateNonActivePower: WS call shape, error, timeout, cache, options ──
+    const ctxFor = (opts = {}) => ({
+      discovery: { found: true, device_id: "dev1", powerEntity: `${P}sinsts`, map: { active_power: `${P}ccasn` } },
+      options: opts,
+    });
+    const hassOk = makeHass(withHistory(base, histOk));
+    const store = new Map();
+    const mapStore = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+    const r1 = await mod.estimateNonActivePower(hassOk, ctxFor(), { now: NOW, storage: mapStore });
+    assert(r1.source === "history" && Math.abs(r1.n - N0) <= 1 && r1.valid && r1.computed_at === NOW && r1.slots.length >= 120 && r1.last && r1.cos_median > 0,
+      `v14 a4: first call fetches history (source=${r1.source}, n=${r1.n})`);
+    const call = hassOk.wsCalls.find((m) => m.type === "history/history_during_period");
+    assert(call && JSON.stringify(call.entity_ids) === JSON.stringify([`${P}sinsts`, `${P}ccasn`]) && call.minimal_response === true &&
+      call.no_attributes === true && call.significant_changes_only === false &&
+      Date.parse(call.end_time) === NOW && NOW - Date.parse(call.start_time) === 3 * 86400000,
+      `v14 a4: history WS message shape (${JSON.stringify(call)})`);
+    assert(store.size === 1 && [...store.keys()][0] === `${mod.NONACTIVE_CACHE_KEY}:dev1`,
+      `v14 a4: cache key suffixed by device_id (${[...store.keys()]})`);
+    const cached = JSON.parse(store.get(`${mod.NONACTIVE_CACHE_KEY}:dev1`));
+    assert(cached.n === r1.n && cached.computed_at === NOW && Array.isArray(cached.slots) && cached.last && "cos_median" in cached && "cos_p25" in cached && "cos_p75" in cached,
+      "v14 a4: cache payload carries n, computed_at, slots, last, cos_*");
+    const hass2 = makeHass(withHistory(base, "error"));
+    const r2 = await mod.estimateNonActivePower(hass2, ctxFor(), { now: NOW + 3600000, storage: mapStore });
+    assert(r2.source === "cache" && r2.n === r1.n && r2.last && r2.cos_median === r1.cos_median && r2.slots.length === r1.slots.length,
+      `v14 a4: within 12 h the cache answers without a WS call (source=${r2.source})`);
+    assert(!hass2.wsCalls.some((m) => m.type === "history/history_during_period"), "v14 a4: cache hit -> no history call");
+    const r3 = await mod.estimateNonActivePower(hass2, ctxFor(), { now: NOW + 13 * 3600000, storage: mapStore });
+    assert(r3.source === "error" && r3.n === 0 && r3.slots.length === 0, `v14 a4: expired cache + WS error -> N = 0, source error (${r3.source})`);
+    const r4 = await mod.estimateNonActivePower(makeHass(withHistory(base, "hang")), ctxFor(), { now: NOW, storage: null, timeoutMs: 20 });
+    assert(r4.source === "error" && r4.n === 0, `v14 a4: hanging WS -> timeout -> N = 0 (${r4.source})`);
+    const r5 = await mod.estimateNonActivePower(makeHass(withHistory(base, histOk)), ctxFor(), { now: NOW, storage: throwingStorage });
+    assert(r5.source === "history" && Math.abs(r5.n - N0) <= 1, "v14 a4: a throwing localStorage never blocks the estimate");
+    const r6 = await mod.estimateNonActivePower(makeHass(withHistory(base, histOk)), ctxFor({ non_active_var: 300 }), { now: NOW, storage: null });
+    const r7 = await mod.estimateNonActivePower(makeHass(withHistory(base, histOk)), ctxFor({ non_active_var: 0 }), { now: NOW, storage: null });
+    const hass8 = makeHass(withHistory(base, histOk));
+    const r8 = await mod.estimateNonActivePower(hass8, ctxFor({ non_active_var: "abc" }), { now: NOW, storage: null });
+    assert(r6.source === "option" && r6.n === 300 && r7.source === "off" && r7.n === 0 && r8.source === "history" && Math.abs(r8.n - N0) <= 1,
+      `v14 a4: non_active_var number / 0 / invalid (${r6.source}/${r7.source}/${r8.source})`);
+    const noC = await mod.estimateNonActivePower(hassOk, { discovery: { found: true, powerEntity: `${P}sinsts`, map: {} }, options: {} }, { now: NOW, storage: null });
+    assert(noC.source === "none" && noC.n === 0, "v14 a4: no CCASN -> nothing to estimate");
+    // invalid (short) history is cached with the short TTL only
+    const storeShort = new Map();
+    const mapShort = { getItem: (k) => (storeShort.has(k) ? storeShort.get(k) : null), setItem: (k, v) => storeShort.set(k, v) };
+    await mod.estimateNonActivePower(makeHass(withHistory(base, few)), ctxFor(), { now: NOW, storage: mapShort });
+    const rs1 = await mod.estimateNonActivePower(makeHass(withHistory(base, few)), ctxFor(), { now: NOW + 30 * 60000, storage: mapShort });
+    const rs2 = await mod.estimateNonActivePower(makeHass(withHistory(base, few)), ctxFor(), { now: NOW + 2 * 3600000, storage: mapShort });
+    assert(rs1.source === "cache" && rs2.source === "history", `v14 a4: invalid estimate cached 1 h only (${rs1.source}/${rs2.source})`);
+    // options validation
+    const tFr = mod.makeT("fr");
+    const vw = mod.validateOptions({ non_active_var: "abc", active_power_entity: "not an id" }, tFr).warnings.join("\n");
+    assert(vw.includes("`non_active_var`") && vw.includes("`active_power_entity`"), "v14 a4: validateOptions flags bad non_active_var / active_power_entity");
+    assert(mod.validateOptions({ non_active_var: "auto", active_power_entity: "sensor.x" }, tFr).warnings.length === 0 &&
+      mod.validateOptions({ non_active_var: 0 }, tFr).warnings.length === 0 && mod.validateOptions({ non_active_var: 424.5 }, tFr).warnings.length === 0,
+      "v14 a4: valid non_active_var / active_power_entity raise no warning");
+    // fix round 1: only a plain number / decimal string is accepted — never a boolean, null, hex or padded string
+    for (const bad of [true, false, null, "0x10", " 12 ", "", "1e3", -1, NaN, Infinity, [424], { n: 424 }]) {
+      assert(mod.validateOptions({ non_active_var: bad }, tFr).warnings.join("\n").includes("`non_active_var`"),
+        `v14 a4 (fix 1): non_active_var ${JSON.stringify(bad)} must be flagged`);
+    }
+    assert(mod.parseNonActiveVar("424.5") === 424.5 && mod.parseNonActiveVar(0) === 0 && mod.parseNonActiveVar(true) === null && mod.parseNonActiveVar(null) === null,
+      "v14 a4 (fix 1): parseNonActiveVar");
+    assert((await mod.estimateNonActivePower(makeHass(withHistory(base, histOk)), ctxFor({ non_active_var: true }), { now: NOW, storage: null })).source !== "option",
+      "v14 a4 (fix 1): non_active_var: true is not N = 1 VAR");
+
+    // ── (b) generated dashboard with history: watts primary, captions, cos φ card ──
+    const fxAll = withHistory(base, histOk);
+    fxAll.deps = { ...(fxAll.deps ?? {}), "card-mod": true };
+    const genH = await generateAll(fxAll);
+    commonAssertions("v14-history", fxAll, genH);
+    const dH = genH.dash.views[0].strategy.discovery;
+    assert(dH.nonActive && dH.nonActive.source === "history" && Math.abs(dH.nonActive.n - N0) <= 1,
+      `v14 b: dashboard strategy computes N once and passes it to nested views (${JSON.stringify(dH.nonActive && { n: dH.nonActive.n, source: dH.nonActive.source })})`);
+    assert(genH.hass.wsCalls.filter((m) => m.type === "history/history_during_period").length === 1,
+      `v14 b: exactly ONE history call for the whole dashboard (got ${genH.hass.wsCalls.filter((m) => m.type === "history/history_during_period").length})`);
+    // fix round 1: the discovery blob (copied into every nested view) carries no per-slot array
+    assert(!("slots" in dH.nonActive) && dH.nonActive.slot_count >= 120 && dH.nonActive.last && dH.nonActive.cos_median > 0 &&
+      genH.viewConfigs.size > 0 && ![...genH.dash.views].some((v) => JSON.stringify(v.strategy?.discovery?.nonActive ?? {}).includes('"slots"')),
+      `v14 b (fix 1): discovery.nonActive is compact (slot_count ${dH.nonActive.slot_count}, keys ${Object.keys(dH.nonActive).join(",")})`);
+    const nStr = String(dH.nonActive.n);
+    const s1 = S1of(genH);
+    const big = s1.cards[2];
+    // fix round 1: '≈ ' and ' W' live INSIDE the conditional (unavailable -> bare '—', never '≈ — W')
+    const wattsRe = new RegExp(`^\\{% set s = states\\('${P}sinsts'\\) %\\}\\{\\{ \\('≈ ' ~ \\(\\(\\[ \\(s \\| float\\)\\*\\*2 - ${nStr.replace(".", "\\.")}\\*\\*2, 0 \\] \\| max\\) \\| sqrt \\| round\\) ~ ' W'\\) if is_number\\(s\\) else '—' \\}\\}$`);
+    assert(big.type === "custom:mushroom-template-card" && wattsRe.test(big.primary),
+      `v14 b: big number primary must be the ≈ W Jinja with the real N (${big.primary})`);
+    assert(big.secondary.startsWith(`{% set p = states('${P}sinsts') | float(0) %}`) && big.secondary.includes("{{ p | int }} VA · ") &&
+      big.secondary.includes("6 kVA") && big.secondary.includes("marge") && big.entity === `${P}sinsts`,
+      "v14 b: big number secondary = VA · share of the contract");
+    assert(!JSON.stringify(genH.viewConfigs.get("apercu")).includes("| max(0)"), "v14 b: never `| max(0)` — max applies to a list");
+    const cap = s1.cards[3];
+    assert(isCaption(cap) && new RegExp(`puissance non active ≈ ${Math.round(dH.nonActive.n)} VAR mesurée sur 3 jours`).test(cap.content) && cap.content.includes("ce que voit le disjoncteur"),
+      `v14 b: watts caption with the real N + gauge line (${cap.content})`);
+    const cos = s1.cards[4];
+    assert(cos && cos.type === "custom:mushroom-template-card" && cos.icon === "mdi:sine-wave" && cos.grid_options.columns === 6 &&
+      cos.primary === `cos φ {% set s = states('${P}sinsts') | float(0) %}{{ '≈ ' ~ (((([1 - (${nStr} / s)**2, 0] | max) | sqrt) | round(2)) | replace('.', ',')) if s > ${nStr} else '—' }}`,
+      `v14 e2: cos φ card after the watts caption, half width, model Jinja (${cos && cos.primary})`);
+    assert(cos.secondary.startsWith("Facteur de puissance (estimé) · dernière demi-heure mesurée : 0,") &&
+      /\(\d\d h \d\d · \d+ W \/ \d+ VA\) · typique 3 j : 0,\d\d$/.test(cos.secondary),
+      `v14 e2: static secondary = last slot + 3-day median (${cos.secondary})`);
+    assert(cos.icon_color.includes("c >= 0.9") && cos.icon_color.includes("c >= 0.7") && cos.icon_color.includes("'grey'") && cos.card_mod,
+      "v14 e2: informative colour ramp 0.9 / 0.7 / grey");
+    assert(isCaption(s1.cards[5]) && s1.cards[5].content.includes("cos φ = puissance active ÷ apparente") && s1.cards[6].type === "custom:mini-graph-card",
+      "v14 e2: cos φ caption then the hero graph");
+    const gauge = s1.cards[1];
+    assert(gauge.type === "gauge" && gauge.unit === "VA" && gauge.max === 6000 && gauge.entity === `${P}sinsts`,
+      "v14 b: gauge stays on VA vs PREF (built-in gauge cannot template a %) — documented deviation");
+    const trophies = collectCards(genH.viewConfigs.get("apercu")).filter((c) => /^mdi:trophy/.test(c.icon ?? ""));
+    assert(trophies.length === 2 && trophies.every((c) => /^\{% set s = states\('sensor\.compteur_electrique_smaxsn(_1)?'\) %\}\{\{ \('≈ ' ~ .* ~ ' W'\) if is_number\(s\) else '—' \}\}$/.test(c.primary) &&
+      c.primary.includes(`${nStr}**2`) && c.secondary.includes("VA · {{ pct }} % de votre abonnement 6 kVA")),
+      `v14 b: trophies show ≈ W primary and VA · % secondary (${trophies.map((c) => c.primary).join(" | ")})`);
+    const bigJson = JSON.stringify(genH.viewConfigs.get("apercu"));
+    assert(!/\| int\(0\) \}\} VA"/.test(bigJson) || bigJson.includes("VA ·"), "v14 b: no bare VA primary left on the overview");
+
+    // ── (c) Power view: real vs apparent (W), power factor graph, YAML card ──
+    const real = realOf(genH);
+    assert(real && real.cards.length === 6, `v14 c: 'Ma puissance réelle' = 2 graphs + captions + YAML card (${real && real.cards.length})`);
+    const rva = real.cards[1];
+    const n2 = `${dH.nonActive.n} * ${dH.nonActive.n}`; // fix round 1: emitted as `N * N`, never a float artefact
+    assert(rva.type === "custom:plotly-graph" && rva.title === "Puissance réelle vs apparente (24 h)" && rva.hours_to_show === 24 &&
+      rva.entities[0].entity === `${P}sinsts` && rva.entities[0].unit_of_measurement === "W" &&
+      rva.entities[0].filters[0].map_y_numbers === `Math.sqrt(Math.max(0, y * y - ${n2}))` && rva.entities[0].name === "Puissance active (estimée)" &&
+      rva.entities[1].entity === `${P}ccasn` && rva.entities[1].unit_of_measurement === "W" && rva.layout.yaxis.title === "W",
+      `v14 c: real vs apparent Plotly card wrong (${JSON.stringify(rva.entities)})`);
+    assert(isCaption(real.cards[2]) && real.cards[2].content.includes(`puissance non active ${Math.round(dH.nonActive.n)} VAR`), "v14 c: real-vs-apparent caption with N");
+    const pf = real.cards[3];
+    assert(pf.type === "custom:plotly-graph" && pf.title === "Facteur de puissance (3 j)" && pf.hours_to_show === 72 &&
+      JSON.stringify(pf.layout.yaxis.range) === "[0,1.05]" && pf.entities.length === 3,
+      "v14 e3: power factor graph (72 h, y range [0, 1.05], 3 traces)");
+    assert(pf.entities[0].entity === `${P}sinsts` && pf.entities[0].internal === true && JSON.stringify(pf.entities[0].filters) === JSON.stringify([{ store_var: "s" }]),
+      "v14 e3 (v): trace 1 = SINSTS internal + store_var s FIRST");
+    assert(pf.entities[1].entity === `${P}ccasn` && typeof pf.entities[1].filters[0].fn === "string" && !pf.entities[1].filters[0].fn.startsWith("$") &&
+      pf.entities[1].unit_of_measurement === "" && pf.entities[1].name === "cos φ mesuré (30 min)" && pf.entities[1].mode === "lines+markers" && pf.entities[1].line.color === "#8e5ac8",
+      "v14 e3: trace 2 = CCASN through a plain-string fn filter");
+    assert(pf.entities[2].entity === `${P}sinsts` && pf.entities[2].name === "cos φ estimé (modèle)" && pf.entities[2].line.dash === "dot" && pf.entities[2].line.color === "#d35400" &&
+      pf.entities[2].filters[0].map_y_numbers.includes(`1 - ${n2} / (y * y)`) && !/\d\.\d{6,}/.test(pf.entities[2].filters[0].map_y_numbers),
+      "v14 e3: trace 3 = model cos φ, dotted #d35400");
+    assert(isCaption(real.cards[4]) && real.cards[4].content.includes("mesuré = courbe de charge Enedis ÷ moyenne des VA"), "v14 e3: cos graph caption");
+    const yamlCard = real.cards[5];
+    assert(yamlCard.type === "markdown" && yamlCard.title === "Pour des courbes en W" && yamlCard.content.includes("{% raw %}") && yamlCard.content.includes("{% endraw %}") &&
+      yamlCard.content.includes("unique_id: zlinky_one_active_power") && yamlCard.content.includes(`(states('${P}sinsts') | float(0))**2 - ${nStr}**2, 0 ] | max) | sqrt | round`) &&
+      yamlCard.content.includes("state_class: measurement") && yamlCard.content.includes("device_class: power") && yamlCard.content.includes("TODO") === false,
+      "v14 c: template-sensor YAML card with the real N inside {% raw %}");
+    const lc = collectCards(genH.viewConfigs.get("puissance")).find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "current_day");
+    assert(lc && lc.entities[0].filters[0].map_y_numbers === `Math.sqrt(Math.max(0, y * y - ${n2}))` && lc.entities[1].filters[0].map_y_numbers && lc.layout.yaxis.title === "W" &&
+      lc.entities[0].unit_of_measurement === "W" && lc.entities[1].hovertemplate.includes(" W "),
+      "v14 c: load curve today/yesterday converted to W");
+
+    // ── (ii) compile the emitted fn and run it on synthetic data ──
+    const fn = new Function("return " + pf.entities[1].filters[0].fn)();
+    const D = (ms) => new Date(ms);
+    const T0 = Date.parse("2026-09-02T08:00:00Z"); // a :00 boundary
+    const run = (xs, ys, s) => fn({ xs: xs.map(D), ys, vars: { s: { xs: s.xs.map(D), ys: s.ys } } });
+    const nominal = run([T0 + 1.8e6 + 240000], [480], { xs: [T0 - 60000], ys: [800] });
+    assert(nominal.xs.length === 1 && +nominal.xs[0] === T0 + 1.8e6 && Math.abs(nominal.ys[0] - 0.6) < 1e-9 && nominal.xs[0] instanceof Date,
+      `v14 e4 fn nominal: S 800 / P 480 -> 0.60 at slot end (${JSON.stringify(nominal)})`);
+    const stair = run([T0 + 1.8e6 + 240000], [640], { xs: [T0 - 60000, T0 + 9e5], ys: [400, 1200] });
+    assert(stair.ys.length === 1 && Math.abs(stair.ys[0] - 0.8) < 1e-9, `v14 e4 fn staircase: 400 then 1200 mid-slot -> S̄ 800 -> 640/800 = 0.80 (${JSON.stringify(stair.ys)})`);
+    const noPrior = run([T0 + 1.8e6 + 240000], [480], { xs: [T0 + 60000], ys: [800] });
+    assert(noPrior.xs.length === 0 && noPrior.ys.length === 0, "v14 e4 fn: no sample before the slot start -> point ignored");
+    const clip = run([T0 + 1.8e6 + 240000], [900], { xs: [T0 - 60000], ys: [800] });
+    assert(clip.ys.length === 1 && clip.ys[0] === 1, "v14 e4 fn: P > S̄ -> clipped to 1");
+    const unav = run([T0 + 1.8e6 + 240000, T0 + 3.6e6 + 240000], ["unavailable", "400"], { xs: [T0 - 60000, T0 + 1.8e6 + 60000], ys: [800, "unavailable"] });
+    assert(unav.ys.length === 1 && Math.abs(unav.ys[0] - 0.5) < 1e-9, `v14 e4 fn: 'unavailable' in ys (CCASN or SINSTS) ignored (${JSON.stringify(unav.ys)})`);
+    const empty = run([], [], { xs: [], ys: [] });
+    assert(JSON.stringify(empty) === '{"xs":[],"ys":[]}', "v14 e4 fn: empty xs -> {xs: [], ys: []}");
+    const zeroP = run([T0 + 1.8e6 + 240000], [0], { xs: [T0 - 60000], ys: [800] });
+    assert(zeroP.ys.length === 0, "v14 e4 fn: P <= 0 ignored");
+    assert(fn({ xs: [D(T0 + 1.8e6)], ys: [480], vars: {} }).ys.length === 0, "v14 e4 fn: missing vars.s -> no point, no throw");
+    // fix round 1: several CCASN rows in one slot -> ONE point (last wins), like the estimator's Map keyed by slot end
+    const twoRows = run([T0 + 1.8e6 + 60000, T0 + 1.8e6 + 120000], [480, 400], { xs: [T0 - 60000], ys: [800] });
+    assert(twoRows.xs.length === 1 && +twoRows.xs[0] === T0 + 1.8e6 && Math.abs(twoRows.ys[0] - 0.5) < 1e-9,
+      `v14 e4 fn (fix 1): two CCASN rows in one slot -> one point, last value (${JSON.stringify(twoRows.ys)})`);
+    // fix round 1: a row 1 s BEFORE the :30 boundary (clock skew) snaps to that boundary, one 5 min before does not
+    const skew = run([T0 + 1.8e6 - 1000], [480], { xs: [T0 - 60000], ys: [800] });
+    const noSkew = run([T0 + 1.8e6 - 300000], [480], { xs: [T0 - 2e6], ys: [800] });
+    assert(skew.xs.length === 1 && +skew.xs[0] === T0 + 1.8e6 && noSkew.xs.length === 1 && +noSkew.xs[0] === T0,
+      `v14 e4 fn (fix 1): boundary − 1 s snaps forward, boundary − 5 min stays in the previous slot (${+skew.xs[0]} / ${+noSkew.xs[0]})`);
+
+    // ── (iii) Jinja renders (N fixed at 424 via non_active_var) ──
+    const fx424 = withHistory(base, "error", { non_active_var: 424 });
+    fx424.deps = { ...(fx424.deps ?? {}), "card-mod": true };
+    const gen424 = await generateAll(fx424);
+    commonAssertions("v14-n424", fx424, gen424);
+    assert(!gen424.hass.wsCalls.some((m) => m.type === "history/history_during_period"), "v14 (iii): non_active_var set -> no history call");
+    const s1b = S1of(gen424);
+    const big424 = s1b.cards[2];
+    const cos424 = s1b.cards[4];
+    assert(cos424 && cos424.type === "custom:mushroom-template-card" && cos424.secondary.includes("modèle fixé manuellement (`non_active_var`: 424 VAR)") &&
+      !cos424.secondary.includes("aucune demi-heure mesurée"),
+      `v14 (iii): with a fixed N (history never read) the cos φ card says 'manual', not 'no slot yet' (fix round 1) (${cos424 && cos424.secondary})`);
+    assert(isCaption(s1b.cards[3]) && s1b.cards[3].content.includes("fixée à 424 VAR"), "v14 (iii): option caption variant");
+    if (hasPy) {
+      const st = (v) => ({ [`${P}sinsts`]: v, [`${P}pref`]: "6", [`${P}smaxsn`]: v });
+      assert(renderJinja(big424.primary, st("770")) === "≈ 643 W", `v14 (iii) Jinja W: 770 VA / N 424 -> ≈ 643 W (${renderJinja(big424.primary, st("770"))})`);
+      assert(renderJinja(big424.primary, st("400")) === "≈ 0 W", "v14 (iii) Jinja W: S < N -> 0 W (max with 0)");
+      assert(renderJinja(big424.primary, st("unavailable")) === "—" && renderJinja(big424.primary, st("unknown")) === "—",
+        `v14 (iii) Jinja W: unavailable / unknown -> bare — (fix round 1, was '≈ — W') (${renderJinja(big424.primary, st("unavailable"))})`);
+      assert(renderJinja(big424.secondary, st("577")) === "577 VA · 10 % de votre abonnement 6 kVA · marge 5423 VA",
+        `v14 (iii) Jinja secondary (${renderJinja(big424.secondary, st("577"))})`);
+      const cosPrim = cos424.primary;
+      assert(renderJinja(cosPrim, st("770")) === "cos φ ≈ 0,83", `v14 (iii) Jinja cos φ: 770 -> ≈ 0,83 (fr decimal comma, matches the secondary) (${renderJinja(cosPrim, st("770"))})`);
+      assert(renderJinja(cosPrim, st("400")) === "cos φ —", `v14 (iii) Jinja cos φ: 400 <= N -> — (${renderJinja(cosPrim, st("400"))})`);
+      assert(renderJinja(cos424.icon_color, st("770")) === "orange" && renderJinja(cos424.icon_color, st("3000")) === "green" && renderJinja(cos424.icon_color, st("400")) === "grey",
+        "v14 (iii) Jinja cos φ colours 0.83 orange / 0.99 green / — grey");
+      const troph = collectCards(gen424.viewConfigs.get("apercu")).find((c) => c.icon === "mdi:trophy");
+      assert(renderJinja(troph.primary, st("770")) === "≈ 643 W" && renderJinja(troph.primary, st("unavailable")) === "—" &&
+        renderJinja(troph.secondary, st("770")).startsWith("Pic du jour — 770 VA · 13 % de votre abonnement 6 kVA"),
+        `v14 (iii) Jinja trophy (${renderJinja(troph.secondary, st("770"))})`);
+    } else {
+      console.log("   (v14 (iii): python3 + jinja2 unavailable — Jinja render checks skipped)");
+    }
+
+    // ── (iv) N = 0 (no history) -> no cos φ card, no model trace, no YAML card ──
+    const gen0 = await generateAll(withHistory(base, {}));
+    const d0 = gen0.dash.views[0].strategy.discovery;
+    assert(d0.nonActive.n === 0 && d0.nonActive.source === "history" && !d0.nonActive.valid, "v14 (iv): empty history -> N = 0");
+    const s10 = S1of(gen0);
+    assert(!collectCards(gen0.viewConfigs.get("apercu")).some((c) => c.icon === "mdi:sine-wave" && /cos φ/.test(c.primary ?? c.content ?? "")),
+      "v14 (iv): N = 0 and no active_power_entity -> NO cos φ card");
+    assert(isCaption(s10.cards[3]) && s10.cards[3].content.includes("pas encore assez d'historique") && s10.cards[4].type === "custom:mini-graph-card",
+      "v14 (iv): N = 0 caption then the hero graph directly");
+    assert(s10.cards[2].primary === `{% set s = states('${P}sinsts') %}{{ ('≈ ' ~ (s | float | round) ~ ' W') if is_number(s) else '—' }}`,
+      `v14 (iv): N = 0 -> W ≈ VA primary (${s10.cards[2].primary})`);
+    const real0 = realOf(gen0);
+    const pf0 = real0.cards.find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === 72);
+    const rva0 = real0.cards.find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === 24);
+    assert(pf0 && pf0.entities.length === 2 && rva0 && rva0.entities[0].name === "Puissance apparente (≈ W)" && rva0.entities[0].filters.length === 0 &&
+      !real0.cards.some((c) => c.title === "Pour des courbes en W"),
+      "v14 (iv): N = 0 -> measured cos φ graph only, raw VA trace labelled ≈ W, no YAML card");
+    // fix round 1: captions never describe a model that is not there ('0 VAR' / 'estimé = modèle …')
+    {
+      const caps = real0.cards.filter((c) => isCaption(c)).map((c) => c.content);
+      assert(caps.some((c) => c.includes("pas de modèle pour l'instant")) && caps.some((c) => c.includes("pas de courbe « modèle »")) &&
+        !caps.some((c) => /0 VAR|estimé = modèle/.test(c)),
+        `v14 (iv) fix 1: N = 0 -> 'no model' captions under the real-vs-apparent and cos φ graphs (${caps.join(" | ")})`);
+      const capsH = realOf(genH).cards.filter((c) => isCaption(c)).map((c) => c.content);
+      assert(capsH.some((c) => c.includes(`puissance non active ${Math.round(dH.nonActive.n)} VAR`)) && capsH.some((c) => c.includes("estimé = modèle appliqué")),
+        "v14 (iv) fix 1: with a valid N the model captions stay");
+    }
+    // non_active_var: 0 -> forced W ≈ VA, no history call
+    const genOff = await generateAll(withHistory(base, histOk, { non_active_var: 0 }));
+    assert(!genOff.hass.wsCalls.some((m) => m.type === "history/history_during_period") && S1of(genOff).cards[3].content.includes("conversion désactivée") &&
+      !collectCards(genOff.viewConfigs.get("apercu")).some((c) => c.icon === "mdi:sine-wave" && /cos φ/.test(c.primary ?? "")),
+      "v14 (iv): non_active_var: 0 -> no history call, off caption, no cos φ card");
+    // nodeps + history: markdown cos φ fallback, no custom cards
+    const nodeps = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-nodeps.json"), "utf8"));
+    const fxNo = withHistory(nodeps, histOk);
+    const genNoH = await generateAll(fxNo);
+    commonAssertions("v14-nodeps-history", fxNo, genNoH);
+    const s1No = S1of(genNoH);
+    const cosNo = s1No.cards.find((c) => c.type === "markdown" && c.title === "Facteur de puissance");
+    assert(cosNo && cosNo.grid_options.columns === 6 && cosNo.content.startsWith("## cos φ {% set s") && cosNo.content.includes("dernière demi-heure mesurée") &&
+      isCaption(s1No.cards[s1No.cards.indexOf(cosNo) + 1]),
+      "v14 e2 nodeps: markdown fallback cos φ card, half width, + caption");
+    assert(!collectCards(genNoH.viewConfigs.get("puissance")).some((c) => c.type === "custom:plotly-graph") &&
+      realOf(genNoH).cards.slice(1).every((c) => c.type === "markdown"),
+      "v14 e3 nodeps: no Plotly -> no cos φ / W graphs (only the YAML markdown remains)");
+    assert(realOf(genNoH) && realOf(genNoH).cards.length === 2 && realOf(genNoH).cards[1].title === "Pour des courbes en W",
+      "v14 c nodeps: the YAML helper card is still offered without Plotly");
+
+    // ── active_power_entity: option, auto-detect (friendly_name / unique_id), missing ──
+    const AP = "sensor.puissance_active_estimee";
+    const fxAp = withHistory(base, histOk, { active_power_entity: AP });
+    fxAp.states[AP] = { state: "470", attributes: { unit_of_measurement: "W", device_class: "power", state_class: "measurement", friendly_name: "Puissance active estimée" } };
+    fxAp.deps = { ...(fxAp.deps ?? {}), "card-mod": true };
+    const genAp = await generateAll(fxAp);
+    commonAssertions("v14-active-power-entity", fxAp, genAp);
+    const dAp = genAp.dash.views[0].strategy.discovery;
+    assert(dAp.activePowerEntity === AP, `v14 c: active_power_entity resolved (${dAp.activePowerEntity})`);
+    const s1Ap = S1of(genAp);
+    assert(s1Ap.cards[2].primary === `{% set p = states('${AP}') %}{{ ((p | int) ~ ' W') if is_number(p) else '—' }}` && s1Ap.cards[2].entity === AP && s1Ap.cards[2].secondary.includes("VA · "),
+      `v14 c: big number reads the W sensor, no ≈ (${s1Ap.cards[2].primary})`);
+    assert(s1Ap.cards[1].type === "gauge" && s1Ap.cards[1].entity === `${P}sinsts`, "v14 c: the gauge is the only card NOT switched to the W sensor");
+    assert(isCaption(s1Ap.cards[3]) && s1Ap.cards[3].content.includes(`\`${AP}\``), "v14 c: caption names the sensor");
+    const cosAp = s1Ap.cards[4];
+    assert(cosAp && cosAp.primary === `cos φ {% set s = states('${P}sinsts') %}{% set p = states('${AP}') %}{{ (([(p | float) / (s | float), 1] | min) | round(2) | replace('.', ',')) if is_number(s) and is_number(p) and (s | float(0)) > 0 else '—' }}` &&
+      cosAp.secondary.startsWith("Facteur de puissance (mesuré)") && cosAp.entity === AP,
+      `v14 e2: measured cos φ variant = P_entity / S, min 1, S > 0 (${cosAp && cosAp.primary})`);
+    const realAp = realOf(genAp);
+    const rvaAp = realAp.cards.find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === 24);
+    assert(rvaAp.entities[0].entity === AP && !(rvaAp.entities[0].filters || []).length && rvaAp.entities[0].name === "Puissance active (capteur)" && !realAp.cards.some((c) => c.title === "Pour des courbes en W"),
+      "v14 c: real-vs-apparent uses the W sensor as is, no YAML card any more");
+    assert(realAp.cards.some((c) => isCaption(c) && c.content.includes(`Votre capteur \`${AP}\` (W)`)) &&
+      !realAp.cards.some((c) => isCaption(c) && /convertis en W par le modèle|0 VAR/.test(c.content)),
+      "v14 c (fix 1): real-vs-apparent caption names the sensor, not the model");
+    const lcAp = collectCards(genAp.viewConfigs.get("puissance")).find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "current_day");
+    assert(lcAp.entities[0].entity === AP && lcAp.entities[1].entity === AP && lcAp.entities[1].statistic === "mean" && !(lcAp.entities[0].filters || []).length,
+      "v14 c: load curve on the W sensor (hourly-mean ghost since it has state_class measurement)");
+    if (hasPy) {
+      assert(renderJinja(cosAp.primary, { [`${P}sinsts`]: "770", [AP]: "470" }) === "cos φ 0,61" && renderJinja(cosAp.primary, { [`${P}sinsts`]: "0", [AP]: "470" }) === "cos φ —" &&
+        renderJinja(cosAp.primary, { [`${P}sinsts`]: "400", [AP]: "470" }) === "cos φ 1,0",
+        "v14 (iii) Jinja measured cos φ: 470/770 -> 0,61, S = 0 -> —, P > S -> 1,0 (HA round(2) yields a float; fr comma)");
+      // fix round 1: an unavailable / unknown W sensor never renders '0 W' / 'cos φ 0.0'
+      assert(renderJinja(s1Ap.cards[2].primary, { [AP]: "470" }) === "470 W" && renderJinja(s1Ap.cards[2].primary, { [AP]: "unavailable" }) === "—" &&
+        renderJinja(cosAp.primary, { [`${P}sinsts`]: "770", [AP]: "unknown" }) === "cos φ —" && renderJinja(cosAp.primary, { [`${P}sinsts`]: "unavailable", [AP]: "470" }) === "cos φ —",
+        "v14 (iii) Jinja W sensor unavailable / unknown -> — (never a fake 0 W / cos φ 0.0)");
+    }
+    // auto-detection by friendly_name (no option)
+    const fxAuto = withHistory(base, histOk);
+    fxAuto.states[AP] = fxAp.states[AP];
+    const genAuto = await generateAll(fxAuto);
+    assert(genAuto.dash.views[0].strategy.discovery.activePowerEntity === AP, "v14 c: auto-detect by name 'Puissance active estimée'");
+    // auto-detection by unique_id in the entity registry
+    const fxUid = withHistory(base, histOk);
+    fxUid.states["sensor.my_watts"] = { state: "470", attributes: { unit_of_measurement: "W" } };
+    fxUid.entity_registry = [...fxUid.entity_registry, { entity_id: "sensor.my_watts", device_id: null, unique_id: "zlinky_one_active_power", platform: "template", disabled_by: null, original_name: "My watts" }];
+    const genUid = await generateAll(fxUid);
+    assert(genUid.dash.views[0].strategy.discovery.activePowerEntity === "sensor.my_watts", "v14 c: auto-detect by unique_id zlinky_one_active_power");
+    assert(genH.dash.views[0].strategy.discovery.activePowerEntity === null, "v14 c: nothing detected on the plain fixture");
+    // fix round 1: the ZLinky's OWN entities are never auto-detected — with the common z2m device name
+    // "ZLinky One", CCASN is `sensor.zlinky_one_active_power` (30-min average, stale) and must NOT be picked.
+    {
+      const DEV = "f8afa3980a1b2c3d4e5f60718293a4b5";
+      const Z = "sensor.zlinky_one_active_power";
+      const fxZ = withHistory(base, histOk);
+      fxZ.states[Z] = { state: "346", attributes: { unit_of_measurement: "W", device_class: "power", friendly_name: "ZLinky One Active power" } };
+      fxZ.states["sensor.zlinky_one_active_power_ph_b"] = { state: "0", attributes: { unit_of_measurement: "W", friendly_name: "ZLinky One Active power ph b" } };
+      fxZ.entity_registry = [...fxZ.entity_registry,
+        { entity_id: Z, device_id: DEV, unique_id: "0x00158d0000c0ffee_active_power_zigbee2mqtt", platform: "mqtt", disabled_by: null, original_name: "Active power" },
+        { entity_id: "sensor.zlinky_one_active_power_ph_b", device_id: DEV, unique_id: "0x00158d0000c0ffee_active_power_ph_b_zigbee2mqtt", platform: "mqtt", disabled_by: null, original_name: "Active power ph b" }];
+      const genZ = await generateAll(fxZ);
+      assert(genZ.dash.views[0].strategy.discovery.activePowerEntity === null,
+        `v14 c (fix 1): z2m-named sensor.zlinky_one_active_power (own device) is NOT picked as the W sensor (${genZ.dash.views[0].strategy.discovery.activePowerEntity})`);
+      // same without any registry (hass.states scan only): entity_id substrings are never matched
+      assert(mod.findActivePowerEntity({ states: fxZ.states }, [], {}, { deviceId: DEV, map: {} }) === null,
+        "v14 c (fix 1): no entity_id substring match in the hass.states scan");
+      // an entity registered to the ZLinky device with the magic unique_id / name is skipped too
+      assert(mod.findActivePowerEntity({ states: { "sensor.x": { state: "1", attributes: {} } } },
+        [{ entity_id: "sensor.x", device_id: DEV, unique_id: "zlinky_one_active_power", disabled_by: null, original_name: "Puissance active estimée" }], {}, { deviceId: DEV, map: {} }) === null &&
+        mod.findActivePowerEntity({ states: { "sensor.x": { state: "1", attributes: {} } } },
+        [{ entity_id: "sensor.x", device_id: "other", unique_id: "zlinky_one_active_power", disabled_by: null, original_name: "My watts" }], {}, { deviceId: DEV, map: {} }) === "sensor.x" &&
+        mod.findActivePowerEntity({ states: { "sensor.x": { state: "1", attributes: {} } } },
+        [{ entity_id: "sensor.x", device_id: null, unique_id: "my_zlinky_one_active_power_v2", disabled_by: null, original_name: "My watts" }], {}, { deviceId: DEV, map: {} }) === null,
+        "v14 c (fix 1): own-device entity skipped; exact unique_id match only (no substring)");
+    }
+    // option pointing to a missing entity -> warning, model watts kept
+    const fxMiss = withHistory(base, histOk, { active_power_entity: "sensor.nope" });
+    const genMiss = await generateAll(fxMiss);
+    commonAssertions("v14-active-power-missing", fxMiss, genMiss);
+    assert(genMiss.dash.views[0].strategy.discovery.activePowerEntity === null &&
+      collectCards(genMiss.viewConfigs.get("apercu")).some((c) => c.type === "markdown" && /`sensor\.nope` est introuvable/.test(c.content ?? "")) &&
+      S1of(genMiss).cards[2].primary.includes("'≈ ' ~"),
+      "v14 c: missing active_power_entity -> warning card, watts stay on the model");
+
+    // ── tri: proportional per-phase watts ──
+    const tri = JSON.parse(readFileSync(join(fixturesDir, "tri-hchp-synthetic.json"), "utf8"));
+    const T = "sensor.linky_tri_";
+    const fxTri = withHistory(tri, {}, { non_active_var: 424 });
+    const genTri = await generateAll(fxTri);
+    commonAssertions("v14-tri", fxTri, genTri);
+    const pw = collectCards(genTri.viewConfigs.get("phases")).find((c) => c.type === "markdown" && c.title === "Puissance par phase (≈ W)");
+    assert(pw && pw.grid_options.columns === "full" &&
+      pw.content.includes(`**Phase 1** : {% set st = states('${T}total_apparent_power') %}{% set si = states('${T}apparent_power') %}{% set ok = is_number(st) and is_number(si) and (st | float(0)) > 0 %}{{ ('≈ ' ~ (((si | float) * (([ (st | float)**2 - 424**2, 0 ] | max) | sqrt) / (st | float)) | round) ~ ' W (' ~ (si | int) ~ ' VA)') if ok else '—' }}`) &&
+      pw.content.includes(`**Phase 3** : {% set st = states('${T}total_apparent_power') %}{% set si = states('${T}apparent_power_ph_c') %}`) &&
+      pw.content.includes(`**Total** : {% set v = states('${T}total_apparent_power') %}{{ ('≈ ' ~`),
+      `v14 tri: per-phase watts = Sᵢ × P̂/S (proportional) (${pw && pw.content.slice(0, 200)})`);
+    const phSec = sectionsOf(genTri.viewConfigs.get("phases")).find((s) => s.cards.includes(pw));
+    assert(phSec && phSec.cards[0].heading === "Conso live par phase" && isCaption(phSec.cards[phSec.cards.indexOf(pw) + 1]) && phSec.cards[phSec.cards.indexOf(pw) + 1].content.includes("prorata"),
+      "v14 tri: per-phase watts card in 'Conso live par phase' + proportional caption");
+    if (hasPy) {
+      const line = pw.content.split("\n")[0];
+      const out = renderJinja(line, { [`${T}total_apparent_power`]: "1500", [`${T}apparent_power`]: "500" });
+      // P̂_total = √(1500² − 424²) = 1438.8 ; phase 1 = 500 × 1438.8 / 1500 = 479.6 -> 480
+      assert(out === "**Phase 1** : ≈ 480 W (500 VA)", `v14 tri Jinja: 500/1500 VA -> 480 W (${out})`);
+      // fix round 1: unavailable phase / total -> '—' on the phase line AND the total line (no fake '≈ 0 W (0 VA)')
+      const outUnav = renderJinja(line, { [`${T}total_apparent_power`]: "unavailable", [`${T}apparent_power`]: "500" });
+      const outUnk = renderJinja(line, { [`${T}total_apparent_power`]: "1500", [`${T}apparent_power`]: "unknown" });
+      const totLine = pw.content.split("\n").find((l) => l.startsWith("**Total**"));
+      assert(outUnav === "**Phase 1** : —" && outUnk === "**Phase 1** : —" &&
+        renderJinja(totLine, { [`${T}total_apparent_power`]: "unavailable" }) === "**Total** : —" &&
+        renderJinja(totLine, { [`${T}total_apparent_power`]: "1500" }) === "**Total** : ≈ 1439 W (1500 VA)",
+        `v14 tri Jinja: unavailable / unknown phase or total -> — (${outUnav} | ${outUnk} | ${renderJinja(totLine, { [`${T}total_apparent_power`]: "unavailable" })})`);
+      // fix round 1: current-period highlight — an unknown / unavailable source highlights NOTHING (HP was the default before)
+      const tblTri = collectCards(genTri.viewConfigs.get("compteur")).find((c) => c.type === "markdown" && /Mes tarifs/.test(c.title ?? ""));
+      const cnt = (out) => (out.match(/⚡/g) || []).length;
+      const rTri = (v) => renderJinja(tblTri.content, { [`${T}current_price`]: v });
+      assert(cnt(rTri("HC..")) === 1 && rTri("HC..").includes("**⚡ Heures Creuses") && cnt(rTri("HP..")) === 1 && rTri("HP..").includes("**⚡ Heures Pleines"),
+        `v14 tri Jinja: LTARF HC.. / HP.. highlight HC / HP (${cnt(rTri("HC.."))} ${cnt(rTri("HP.."))})`);
+      assert(cnt(rTri("unknown")) === 0 && cnt(rTri("unavailable")) === 0 && cnt(rTri("")) === 0,
+        `v14 tri Jinja: LTARF unknown / unavailable / empty -> no ⚡ (fix round 1) (${cnt(rTri("unknown"))} ${cnt(rTri("unavailable"))})`);
+      const tblTempo = collectCards(gen424.viewConfigs.get("compteur")).find((c) => c.type === "markdown" && /Mes tarifs/.test(c.title ?? ""));
+      const rTempo = (c, hc) => renderJinja(tblTempo.content, { "sensor.rte_tempo_couleur_actuelle": c, "binary_sensor.rte_tempo_heures_creuses": hc });
+      assert(cnt(rTempo("Bleu", "on")) === 1 && rTempo("Bleu", "on").includes("**⚡ HC Bleu") && cnt(rTempo("Rouge", "off")) === 1 && rTempo("Rouge", "off").includes("**⚡ HP Rouge"),
+        `v14 tempo Jinja: RTE colour + HC flag highlight one row (${rTempo("Bleu", "on").slice(0, 120)})`);
+      assert(cnt(rTempo("Bleu", "unavailable")) === 0 && cnt(rTempo("Bleu", "unknown")) === 0 && cnt(rTempo("unknown", "on")) === 0,
+        `v14 tempo Jinja: RTE HC flag unavailable / unknown or colour unknown -> no ⚡ (fix round 1) (${cnt(rTempo("Bleu", "unavailable"))})`);
+    }
+    assert(!collectCards(genTri.viewConfigs.get("apercu")).some((c) => c.icon === "mdi:sine-wave" && /cos φ/.test(c.primary ?? c.content ?? "")) === false ||
+      collectCards(genTri.viewConfigs.get("apercu")).some((c) => /cos φ/.test(c.primary ?? c.content ?? "")),
+      "v14 tri: cos φ card present with a fixed N");
+    const genTriNoN = await generateAll(withHistory(tri, {}));
+    assert(!collectCards(genTriNoN.viewConfigs.get("phases")).some((c) => c.title === "Puissance par phase (≈ W)"),
+      "v14 tri: without any N (no CCASN on this fixture) no per-phase watts card");
+
+    // ── en run ──
+    const fxEn = withHistory(base, histOk, { language: "en" });
+    const genEn = await generateAll(fxEn);
+    const s1En = S1of({ viewConfigs: new Map([["apercu", genEn.viewConfigs.get("apercu")]]) }) ??
+      sectionsOf(genEn.viewConfigs.get("apercu")).find((s) => s.cards[0].heading === "My power");
+    assert(s1En && s1En.cards[3].content.includes("non-active power ≈") && s1En.cards[4].secondary.startsWith("Power factor (estimated) · last measured half-hour: 0.") &&
+      /\(\d\d:\d\d · \d+ W \/ \d+ VA\) · typical over 3 d: 0\.\d\d$/.test(s1En.cards[4].secondary),
+      `v14 en: English caption / cos φ secondary with dot decimals and hh:mm (${s1En && s1En.cards[4].secondary})`);
+    const realEn = realOf(genEn, "My real power");
+    assert(realEn && realEn.cards[1].title === "Real vs apparent power (24 h)" && realEn.cards[3].title === "Power factor (3 d)" && realEn.cards[5].title === "For curves in W" &&
+      realEn.cards[5].content.includes('name: "Estimated active power"'),
+      "v14 en: Power view real-power section in English");
+
+    // ── i18n completeness ──
+    const tEn = mod.makeT("en");
+    const keys = ["expl.watts_model", "expl.watts_nohistory", "expl.watts_off", "expl.watts_option", "expl.watts_entity", "expl.gauge_pct",
+      "card.power_factor", "cos.estimated", "cos.measured", "cos.secondary", "cos.secondary_none", "expl.cos_phi", "head.real_power",
+      "card.real_vs_apparent", "trace.active_est", "trace.active_measured", "expl.real_vs_apparent", "card.power_factor_3d",
+      "trace.cos_measured", "trace.cos_model", "expl.cos_graph", "card.watts_sensor", "watts_sensor.name", "watts_sensor.body",
+      "watts_sensor.after", "card.phase_watts", "expl.phase_watts", "warn.active_power_entity_missing",
+      "expl.real_vs_apparent_entity", "expl.real_vs_apparent_nohistory", "expl.cos_graph_nomodel", "cos.secondary_manual"];
+    for (const k of keys) assert(tFr(k) !== k && tEn(k) !== k && tFr(k) !== tEn(k), `v14 i18n: key ${k} missing or identical in fr/en`);
+    for (const k of ["expl.watts_model", "expl.watts_option", "expl.real_vs_apparent", "watts_sensor.body"]) {
+      assert(tFr(k).includes("{n}") && tEn(k).includes("{n}"), `v14 i18n: ${k} must carry {n}`);
+    }
+    assert(["{cos}", "{time}", "{p}", "{s}", "{median}"].every((ph) => tFr("cos.secondary").includes(ph) && tEn("cos.secondary").includes(ph)),
+      "v14 i18n: cos.secondary placeholders");
+    assert(tFr("warn.missing_plotly").includes("facteur de puissance") && tEn("warn.missing_plotly").includes("power factor"),
+      "v14 i18n: the Plotly deps warning mentions the cos φ graph");
+
+    // ── README + no version bump (part C) ──
+    const readme = readFileSync(join(here, "..", "README.md"), "utf8");
+    assert(/\| `non_active_var` \|/.test(readme) && /\| `active_power_entity` \|/.test(readme), "v14 README: options rows for non_active_var / active_power_entity");
+    assert(readme.includes("unique_id: zlinky_one_active_power") && readme.includes("| max) | sqrt | round") && /TODO v1\.5/.test(readme),
+      "v14 README: template-sensor YAML snippet + TODO v1.5 note");
+    assert(mod.VERSION === "1.4.0", "v14: VERSION bumped to 1.4.0");
+  } catch (err) {
+    failures.push(`unhandled error: ${err.stack || err}`);
+  }
+  if (failures.length) {
+    failedFixtures++;
+    console.error(`FAIL unit-tests-v14 (${failures.length}/${checks} assertions failed)`);
+    for (const f of failures) console.error(`   - ${f}`);
+  } else {
+    console.log(`PASS unit-tests-v14 (${checks} assertions)`);
+  }
+}
+
+/* ── v1.4 PART B: tariffs & costs (F1-F5 / D1-D4) ───────────────────────── */
+{
+  failures = [];
+  checks = 0;
+  const P = "sensor.compteur_electrique_";
+  const gridFx = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-grid.json"), "utf8"));
+  const energyFx = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-energy.json"), "utf8"));
+  const inviteFx = JSON.parse(readFileSync(join(fixturesDir, "mono-base-invite.json"), "utf8"));
+  const tFr = mod.makeT("fr");
+  const tEn = mod.makeT("en");
+  const T0 = Date.now(); // #15: block budget — any awaited 4 s pricing deadline would blow it
+  const variant = (fx, patch = {}) => {
+    const f = structuredClone(fx);
+    Object.assign(f, patch);
+    if (patch.config) f.config = { ...(fx.config ?? {}), ...patch.config };
+    return f;
+  };
+  const gridSrc = (origin = "fetch", json = GRID, extra = {}) => ({ json, origin, fetched_at: origin === "bundled" ? null : 1, stale: false, ...extra });
+  const tempoEnergy = { prices: { tempo: { hc_bleu: 0.2, hp_bleu: 0.3 } }, matched: [`${P}easf01`, `${P}easf02`] };
+  const walkPrices = (o, out = []) => {
+    for (const v of Object.values(o ?? {})) (v && typeof v === "object") ? walkPrices(v, out) : out.push(v);
+    return out;
+  };
+  try {
+    // ── 1. priority: user > energy > grid > bundled > none ──
+    const ctxT = { tariff: "tempo", prefKVA: 6, options: {}, pricesValid: false };
+    const userPrices = { tempo: { hc_bleu: 0.1, hp_bleu: 0.2 } };
+    let r = mod.resolvePrices({ ...ctxT, options: { prices: userPrices }, pricesValid: true }, { energy: tempoEnergy, grid: gridSrc() });
+    assert(r.source === "user" && r.prices === userPrices && r.reason === "user" && r.energy_match === true, "v14b #1: user prices win");
+    r = mod.resolvePrices(ctxT, { energy: tempoEnergy, grid: gridSrc() });
+    assert(r.source === "energy" && r.prices.tempo.hc_bleu === 0.2 && r.grid_meta === null, "v14b #1: energy beats grid");
+    r = mod.resolvePrices(ctxT, { energy: null, grid: gridSrc("fetch") });
+    assert(r.source === "grid" && r.prices.tempo.hp_rouge === 0.7295 && r.grid_meta.origin === "fetch" && r.grid_meta.kva === "6" &&
+      r.grid_meta.supplier_label === "EDF Tarif Bleu" && r.grid_meta.option === "TEMPO" && r.supplier_assumed === true,
+      "v14b #1: grid (fetch)");
+    r = mod.resolvePrices(ctxT, { energy: null, grid: gridSrc("cache") });
+    assert(r.source === "grid" && r.grid_meta.origin === "cache", "v14b #1: cache origin is still source 'grid'");
+    r = mod.resolvePrices(ctxT, { energy: null, grid: gridSrc("bundled") });
+    assert(r.source === "bundled" && r.grid_meta.origin === "bundled" && r.reason === "grid", "v14b #1: bundled origin -> source 'bundled'");
+    r = mod.resolvePrices(ctxT, {});
+    assert(r.source === null && r.prices === null && r.reason === "no_grid" && r.energy_match === false, "v14b #1: nothing -> null");
+    r = mod.resolvePrices({ ...ctxT, options: { prices: { tempo: { hc_bleu: "x" } } }, pricesValid: false }, { energy: tempoEnergy, grid: gridSrc() });
+    assert(r.source === null && r.prices === null && r.reason === "bad_prices", "v14b #1: bad prices -> costs disabled even with energy prefs");
+
+    // ── 2. gating ──
+    r = mod.resolvePrices({ tariff: "base", prefKVA: 6, options: {}, pricesValid: false }, { grid: gridSrc() });
+    assert(r.reason === "supplier_unknown" && r.prices === null, "v14b #2: BASE + auto -> supplier_unknown");
+    assert(mod.gridWanted({}, "base") === false && mod.gridWanted({}, "hchp") === false && mod.gridWanted({}, "tempo") === true,
+      "v14b #2: gridWanted auto: only TEMPO");
+    r = mod.resolvePrices({ tariff: "hchp", prefKVA: 6, options: { supplier: "edf_trv" }, pricesValid: false }, { grid: gridSrc() });
+    assert(r.source === "grid" && r.prices.hc === 0.1589 && r.prices.hp === 0.2142 && r.prices.subscription_monthly === 15.86 &&
+      r.supplier_assumed === false, "v14b #2: HCHP + edf_trv -> grid hc/hp");
+    r = mod.resolvePrices({ tariff: "tempo", prefKVA: 6, options: { supplier: "other" }, pricesValid: false }, { grid: gridSrc() });
+    assert(r.reason === "supplier_other" && r.prices === null && mod.gridWanted({ supplier: "other" }, "tempo") === false,
+      "v14b #2: supplier other -> never the grid");
+    r = mod.resolvePrices({ tariff: "hchp+", prefKVA: 6, options: { supplier: "edf_trv" }, pricesValid: false }, { grid: gridSrc() });
+    assert(r.reason === "no_grid_option" && mod.gridWanted({ supplier: "edf_trv" }, "hchp+") === false, "v14b #2: hchp+ has no public grid");
+    r = mod.resolvePrices({ tariff: "tempo", prefKVA: 6, options: { tariff_source: "off" }, pricesValid: false }, { grid: gridSrc() });
+    assert(r.reason === "off" && mod.gridWanted({ tariff_source: "off" }, "tempo") === false, "v14b #2: tariff_source off");
+    r = mod.resolvePrices({ tariff: "tempo", prefKVA: 6, options: { supplier: "bogus", tariff_source: "bogus" }, pricesValid: false }, { grid: gridSrc() });
+    assert(r.source === "grid" && r.supplier_assumed === true, "v14b #2: invalid supplier/tariff_source fall back to auto");
+
+    // ── 3. PREF ──
+    let gp = mod.gridPrices(GRID, "TEMPO", 6);
+    assert(gp.prices.subscription_monthly === 15.8 && gp.kva === "6" && gp.prices.tempo.hc_bleu === 0.1356, "v14b #3: TEMPO 6 kVA");
+    gp = mod.gridPrices(GRID, "TEMPO", NaN);
+    assert(gp && Object.keys(gp.prices.tempo).length === 6 && gp.prices.subscription_monthly === undefined && gp.kva === null,
+      "v14b #3: TEMPO without PREF -> kWh only");
+    assert(mod.gridPrices(GRID, "BASE", NaN) === null, "v14b #3: BASE without PREF -> null (kWh differs by kVA)");
+    gp = mod.gridPrices(GRID, "HCHP", NaN);
+    assert(gp && gp.prices.hc === 0.1589 && gp.prices.hp === 0.2142 && gp.prices.subscription_monthly === undefined, "v14b #3: HCHP without PREF");
+    gp = mod.gridPrices(GRID, "TEMPO", 3);
+    assert(gp && gp.kva === null && gp.prices.subscription_monthly === undefined && gp.prices.tempo.hp_rouge === 0.7295, "v14b #3: TEMPO 3 kVA has no row");
+    assert(mod.gridPrices(GRID, "BASE", 6).prices.base === 0.2001 && mod.gridPrices(GRID, "BASE", 6).prices.subscription_monthly === 15.86, "v14b #3: BASE 6");
+    assert(mod.gridPrices(GRID, "NOPE", 6) === null && mod.gridPrices(null, "TEMPO", 6) === null, "v14b #3: unknown option / no grid");
+
+    // ── 4. energy prefs ──
+    const map = { current_tier1_summ_delivered: `${P}easf01`, current_tier2_summ_delivered: `${P}easf02`, current_tier3_summ_delivered: `${P}easf03`,
+      current_tier4_summ_delivered: `${P}easf04`, current_tier5_summ_delivered: `${P}easf05`, current_tier6_summ_delivered: `${P}easf06`,
+      current_summ_delivered: `${P}east` };
+    let ep = mod.energyPricesFromPrefs(energyFx.energy_prefs, map, "tempo");
+    assert(ep.matched.length === 6 && Object.keys(ep.prices.tempo).length === 6 && ep.prices.tempo.hc_bleu === 0.1356 && ep.prices.tempo.hp_rouge === 0.7295,
+      "v14b #4: live prefs (legacy flow_from) -> 6 tempo prices");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", stat_energy_from: `${P}easf01`, number_energy_price: 0.2, stat_energy_to: null }] }, map, "tempo");
+    assert(ep.prices.tempo.hc_bleu === 0.2 && ep.matched.length === 1, "v14b #4: unified grid source (newer format, no flow_from)");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: `${P}easf01`, entity_energy_price: "input_number.p" }] }] },
+      map, "tempo", { "input_number.p": { state: "0.25" } });
+    assert(ep.prices.tempo.hc_bleu === 0.25, "v14b #4: entity_energy_price resolved from states");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: `${P}easf01`, stat_cost: "sensor.cost" }] }] }, map, "tempo");
+    assert(ep.prices === null && ep.matched.length === 1, "v14b #4: stat_cost only -> matched but no price");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: "sensor.other_meter", number_energy_price: 0.2 }] }] }, map, "tempo");
+    assert(ep.prices === null && ep.matched.length === 0, "v14b #4: foreign entity -> no match");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: `${P}east`, number_energy_price: 0.21 }] }] }, map, "base");
+    assert(ep.prices.base === 0.21 && ep.matched[0] === `${P}east`, "v14b #4: BASE + EAST flow");
+    ep = mod.energyPricesFromPrefs({ energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: `${P}easf01`, number_energy_price: 0.15 },
+      { stat_energy_from: `${P}easf02`, number_energy_price: 0.25 }] }] }, map, "hchp");
+    assert(ep.prices.hc === 0.15 && ep.prices.hp === 0.25, "v14b #4: HCHP tiers");
+    assert(mod.energyPricesFromPrefs(null, map, "tempo").prices === null && mod.energyPricesFromPrefs({ energy_sources: "x" }, map, "tempo").matched.length === 0,
+      "v14b #4: garbage prefs never throw");
+
+    // ── 5. loader (I/O injected, short deadline) ──
+    const hassG = makeHass(gridFx);
+    const disc = await mod.discover(hassG, {});
+    assert(disc.found && disc.tariff === "tempo" && disc.prefVA === 6000, "v14b #5: discovery for the loader tests");
+    const load = (opts, io, fx = gridFx) => mod.loadPricing(makeHass(fx), disc, opts, { timeoutMs: 30, now: Date.now, bundled: GRID, ...io });
+    const st = makeStorage("memory");
+    let f = makeFetch("ok");
+    let pr = await load({}, { fetch: f, storage: st });
+    const rec = JSON.parse(st.getItem(mod.TARIFF_CACHE_KEY));
+    assert(pr.source === "grid" && pr.grid_meta.origin === "fetch" && f.calls.length === 1 && f.calls[0].url === mod.DEFAULT_TARIFF_URL &&
+      rec.url === mod.DEFAULT_TARIFF_URL && rec.json.applicable_from === GRID.applicable_from && Number.isFinite(rec.fetched_at),
+      "v14b #5: fetch ok -> grid + cache record");
+    f = makeFetch("throw");
+    pr = await load({}, { fetch: f, storage: st });
+    assert(pr.source === "grid" && pr.grid_meta.origin === "cache" && f.calls.length === 0, "v14b #5: fresh cache -> no fetch, origin cache");
+    for (const mode of ["404", "invalid_json", "bad_schema", "throw"]) {
+      pr = await load({}, { fetch: makeFetch(mode), storage: makeStorage("memory") });
+      assert(pr.source === "bundled" && pr.grid_meta.origin === "bundled" && pr.prices.tempo.hc_bleu === 0.1356, `v14b #5: fetch ${mode} -> bundled`);
+    }
+    let t1 = Date.now();
+    pr = await load({}, { fetch: makeFetch("timeout"), storage: makeStorage("memory") });
+    assert(pr.source === "bundled" && Date.now() - t1 < 500, "v14b #5: fetch timeout -> bundled within the deadline");
+    t1 = Date.now();
+    pr = await load({}, { fetch: makeFetch("ok"), storage: makeStorage("memory") }, variant(gridFx, { energy_prefs: "timeout" }));
+    assert(pr.source === "grid" && pr.energy_match === false && Date.now() - t1 < 500, "v14b #5: energy/get_prefs timeout -> grid, no energy match");
+    pr = await load({}, { fetch: makeFetch("ok"), storage: makeStorage("throw") });
+    assert(pr.source === "grid", "v14b #5: storage throwing -> still grid");
+    pr = await load({}, { fetch: makeFetch("ok"), storage: null });
+    assert(pr.source === "grid", "v14b #5: no storage -> still grid");
+    f = makeFetch("ok");
+    pr = await load({ tariff_source: "bundled" }, { fetch: f, storage: makeStorage("memory") });
+    assert(pr.source === "bundled" && f.calls.length === 0, "v14b #5: tariff_source bundled -> no fetch");
+    f = makeFetch("ok");
+    const st2 = makeStorage("memory");
+    st2.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now(), url: mod.DEFAULT_TARIFF_URL, json: GRID }));
+    pr = await load({ tariff_url: "https://example.org/g.json" }, { fetch: f, storage: st2 });
+    assert(f.calls.length === 1 && f.calls[0].url === "https://example.org/g.json" && pr.grid_meta.origin === "fetch" &&
+      JSON.parse(st2.getItem(mod.TARIFF_CACHE_KEY)).url === "https://example.org/g.json",
+      "v14b #5: tariff_url override -> fetched, cache under another url ignored then replaced");
+    f = makeFetch("ok");
+    const st3 = makeStorage("memory");
+    st3.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 25 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: GRID }));
+    pr = await load({}, { fetch: f, storage: st3 });
+    assert(f.calls.length === 1 && pr.grid_meta.origin === "fetch", "v14b #5: cache older than 24 h -> refetch");
+    const newer = { ...GRID, applicable_from: "2099-02-01" };
+    const st4 = makeStorage("memory");
+    st4.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 48 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: newer }));
+    pr = await load({}, { fetch: makeFetch("throw"), storage: st4 });
+    assert(pr.source === "grid" && pr.grid_meta.origin === "cache" && pr.grid_meta.stale === true && pr.grid_meta.applicable_from === "2099-02-01",
+      "v14b #5: stale cache newer than the bundled copy wins on fetch failure");
+    const older = { ...GRID, applicable_from: "2020-01-01" };
+    const st5 = makeStorage("memory");
+    st5.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 48 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: older }));
+    pr = await load({}, { fetch: makeFetch("throw"), storage: st5 });
+    assert(pr.source === "bundled" && pr.grid_meta.applicable_from === GRID.applicable_from, "v14b #5: stale older cache loses to the bundled copy");
+    pr = await load({ prices: { tempo: { hc_bleu: 0.1 } } }, { fetch: (f = makeFetch("ok")), storage: makeStorage("memory") });
+    assert(pr.source === "user" && f.calls.length === 0, "v14b #5: user prices -> no fetch at all");
+    // fix round 1: malformed / empty / mismatched user prices never fetch the grid either (they win the resolution anyway)
+    pr = await load({ prices: { tempo: { hc_bleu: "x" } } }, { fetch: (f = makeFetch("ok")), storage: makeStorage("memory") });
+    assert(pr.source === null && pr.reason === "bad_prices" && f.calls.length === 0, "v14b #5: BAD user prices -> no fetch, bad_prices (fix round 1)");
+    pr = await load({ prices: {} }, { fetch: (f = makeFetch("ok")), storage: makeStorage("memory") });
+    assert(pr.source === null && pr.reason === "bad_prices" && f.calls.length === 0, `v14b #5: prices: {} -> bad_prices, no fetch (fix round 1) (${pr.reason})`);
+    pr = await load({ prices: { subscription_monthly: 12 } }, { fetch: (f = makeFetch("ok")), storage: makeStorage("memory") });
+    assert(pr.source === null && pr.reason === "bad_prices", "v14b #5: subscription-only prices -> bad_prices (fix round 1)");
+    pr = await load({ prices: { hc: 0.2, hp: 0.27 } }, { fetch: (f = makeFetch("ok")), storage: makeStorage("memory") });
+    assert(pr.source === null && pr.prices === null && pr.reason === "prices_mismatch" && f.calls.length === 0,
+      `v14b #5: hc/hp prices on a TEMPO meter -> prices_mismatch, no grid fetch (fix round 1) (${pr.reason})`);
+    {
+      const w = mod.validateOptions({ prices: {} }, tFr).warnings;
+      assert(w.length === 1 && w[0].includes("`prices`") && w[0].includes("aucun prix"), `v14b #5: validateOptions warns on prices: {} (${w})`);
+      assert(mod.validateOptions({ prices: { base: 0.2 } }, tFr).warnings.length === 0 && mod.validateOptions({ prices: { tempo: { hc_bleu: 0.1 } } }, tFr).warnings.length === 0,
+        "v14b #5: validateOptions still accepts a real price list");
+      assert(mod.pricesCoverTariff({ hc: 0.2, hp: 0.27 }, "hchp") && !mod.pricesCoverTariff({ hc: 0.2, hp: 0.27 }, "tempo") &&
+        mod.pricesCoverTariff({ base: 0.2 }, "base") && !mod.pricesCoverTariff({ base: 0.2 }, "hchp") && mod.pricesCoverTariff({ base: 0.2 }, "unknown") &&
+        !mod.pricesCoverTariff({ base: 0 }, "base") && !mod.pricesCoverTariff(null, "base"), "v14b #5: pricesCoverTariff matrix");
+    }
+    {
+      // mismatched prices: overview gets the tariff-mismatch WARNING (not silence), no cost cards
+      const gm = await generateAll(variant(gridFx, { config: { prices: { hc: 0.2, hp: 0.27 } } }));
+      const ovM = collectCards(gm.viewConfigs.get("apercu"));
+      const warnM = ovM.find((c) => c.type === "markdown" && c.title === tFr("warn.title") && c.content.includes("ne correspondent pas au tarif détecté (`tempo`)"));
+      assert(warnM, "v14b #5: mismatched prices -> overview warning card (fix round 1)");
+      assert(!ovM.some((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign"), "v14b #5: mismatched prices -> no subscription card");
+      assert(!collectCards(gm.viewConfigs.get("energie")).some((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "7d"),
+        "v14b #5: mismatched prices -> no daily cost card");
+    }
+    {
+      // reason grid_no_prices (PREF unknown on a per-kVA grid) -> invitation « invite.no_pref » (was silent)
+      // BASE kWh differs per kVA in the grid (3-6 vs 9+), so PREF unknown + supplier edf_trv -> grid_no_prices
+      const fxNoPref = variant(inviteFx, { config: { supplier: "edf_trv" } });
+      for (const k of Object.keys(fxNoPref.states)) if (k.endsWith("_pref")) fxNoPref.states[k] = { ...fxNoPref.states[k], state: "unknown" };
+      const gnp = await generateAll(fxNoPref);
+      const prNp = gnp.dash.views[0].strategy.discovery.pricing;
+      assert(prNp.source === null && prNp.reason === "grid_no_prices", `v14b #5: BASE + edf_trv + PREF unknown -> grid_no_prices (${prNp.reason})`);
+      const invNp = collectCards(gnp.viewConfigs.get("apercu")).find((c) => c.type === "markdown" && c.title === tEn("invite.title"));
+      assert(invNp && invNp.content === tEn("invite.no_pref") && invNp.content.includes("PREF"), `v14b #5: grid_no_prices -> invite.no_pref card (fix round 1) (${invNp && invNp.content.slice(0, 60)})`);
+      const gOff = await generateAll(variant(inviteFx, { config: { tariff_source: "off" } }));
+      const prOff = gOff.dash.views[0].strategy.discovery.pricing;
+      const invOff = collectCards(gOff.viewConfigs.get("apercu")).find((c) => c.type === "markdown" && c.title === tEn("invite.title"));
+      assert(prOff.reason === "off" && invOff && invOff.content === tEn("invite.generic"), `v14b #5: tariff_source off -> generic invitation (fix round 1) (${prOff.reason})`);
+    }
+    {
+      // native Energy cards with NON-energy prices carry a caption saying the € come from HA's own prices
+      const gu = await generateAll(variant(energyFx, { config: { prices: { tempo: { hc_bleu: 0.1, hp_bleu: 0.2 } } } }));
+      const costU = sectionsOf(gu.viewConfigs.get("energie")).find((s) => s.cards[0].heading === "Mes coûts");
+      const iT = costU.cards.findIndex((c) => c.type === "energy-sources-table");
+      assert(iT > 0 && isCaption(costU.cards[iT + 1]) && costU.cards[iT + 1].content.includes("tableau de bord Énergie de Home Assistant"),
+        "v14b #5: user prices + energy match -> native table caption (fix round 1)");
+      const ge = await generateAll(energyFx);
+      const costE = sectionsOf(ge.viewConfigs.get("energie")).find((s) => s.cards[0].heading === "Mes coûts");
+      const iE = costE.cards.findIndex((c) => c.type === "energy-sources-table");
+      assert(iE > 0 && !(isCaption(costE.cards[iE + 1]) && costE.cards[iE + 1].content.includes("de Home Assistant")), "v14b #5: energy source -> no such caption");
+    }
+    pr = await load({}, { fetch: null, storage: makeStorage("memory") });
+    assert(pr.source === "bundled", "v14b #5: no fetch available (old browser) -> bundled");
+    pr = await load({}, { fetch: makeFetch("ok"), storage: makeStorage("memory") }, energyFx);
+    assert(pr.source === "energy" && pr.energy_match === true && pr.prices.tempo.hc_bleu === 0.1356, "v14b #5: energy prefs beat the grid in the loader");
+    const hassThrow = makeHass(gridFx);
+    hassThrow.callWS = () => { throw new Error("sync throw"); };
+    pr = await mod.loadPricing(hassThrow, disc, {}, { timeoutMs: 30, fetch: makeFetch("ok"), storage: makeStorage("memory"), now: Date.now, bundled: GRID });
+    assert(pr.source === "grid", "v14b #5: synchronous callWS throw is contained");
+
+    // ── 6. validation + sync script ──
+    assert(mod.validateGrid(GRID) === true && mod.validateGrid(GRID_LIVE) === true && mod.validateGrid(mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"]) === true,
+      "v14b #6: valid grids (frozen test copy, live file, bundled block)");
+    assert(GRID.schema === 1 && GRID.options.TEMPO.by_kva["6"].subscription_eur_month === 15.8 && GRID.options.TEMPO.by_kva["6"].kwh_eur.HC_BLEU === 0.1356 &&
+      GRID.options.BASE.by_kva["6"].kwh_eur.BASE === 0.2001 && GRID.options.HCHP.by_kva["6"].kwh_eur.HP === 0.2142 && GRID.applicable_from === "2026-08-01",
+      "v14b #6: the frozen grid carries the values the price assertions expect (do not regenerate it from the live file)");
+    const bad = (mut) => { const g = structuredClone(GRID); mut(g); return mod.validateGrid(g); };
+    assert(bad((g) => { g.schema = 2; }) === false, "v14b #6: schema 2 rejected");
+    assert(bad((g) => { delete g.options.TEMPO.by_kva; }) === false, "v14b #6: missing by_kva rejected");
+    assert(bad((g) => { g.options.TEMPO.by_kva["6"].subscription_eur_month = 0; }) === false, "v14b #6: subscription 0 rejected");
+    assert(bad((g) => { g.options.TEMPO.by_kva["6"].kwh_eur.HC_BLEU = -1; }) === false, "v14b #6: negative kWh rejected");
+    assert(bad((g) => { g.applicable_from = "yesterday"; }) === false, "v14b #6: bad applicable_from rejected");
+    assert(bad((g) => { g.source_url = "javascript:alert(1)"; }) === false, "v14b #6: non-http source_url rejected");
+    assert(mod.validateGrid(null) === false && mod.validateGrid("x") === false && mod.validateGrid({ schema: 1 }) === false, "v14b #6: garbage rejected");
+    const w = (o) => mod.validateOptions(o, tFr).warnings;
+    assert(w({ supplier: "edf" }).some((x) => x.includes("`supplier`")), "v14b #6: supplier warned");
+    assert(w({ tariff_source: "x" }).some((x) => x.includes("`tariff_source`")), "v14b #6: tariff_source warned");
+    assert(w({ tariff_url: "ftp://x" }).some((x) => x.includes("`tariff_url`")), "v14b #6: tariff_url warned");
+    assert(w({ supplier: "edf_trv", tariff_source: "bundled", tariff_url: mod.DEFAULT_TARIFF_URL }).length === 0, "v14b #6: valid tariff options -> no warning");
+    const sync = spawnSync("python3", [join(here, "..", "scripts", "sync_bundled_tariffs.py"), "--check"], { encoding: "utf8" });
+    assert(sync.status === 0, `v14b #6: sync_bundled_tariffs.py --check must be green (${sync.stdout}${sync.stderr})`);
+    assert(mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"].applicable_from === GRID_LIVE.applicable_from &&
+      JSON.stringify(mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"]) === JSON.stringify(GRID_LIVE), "v14b #6: BUNDLED_TARIFFS deep-equals tariffs/fr-edf-tarif-bleu.json");
+    // the default io (no override) still falls back on the LIVE bundled block
+    {
+      const prLive = await mod.loadPricing(makeHass(gridFx), disc, { tariff_source: "bundled" }, { timeoutMs: 30, now: Date.now, fetch: null, storage: null });
+      assert(prLive.source === "bundled" && prLive.grid_meta.applicable_from === GRID_LIVE.applicable_from, "v14b #6: default io.bundled = live BUNDLED_GRID");
+    }
+    const dist = readFileSync(join(here, "..", "dist", "zlinky-dashboard.js"), "utf8");
+    assert(dist.split("/* @tariffs-start */").length === 2 && dist.split("/* @tariffs-end */").length === 2, "v14b #6: exactly one marker pair");
+
+    // ── 9b. mono-base-invite with supplier confirmed / other ──
+    let g = await generateAll(variant(inviteFx, { config: { supplier: "edf_trv" } }));
+    let pz = g.dash.views[0].strategy.discovery.pricing;
+    assert(pz.source === "grid" && pz.prices.base === 0.2001 && pz.prices.subscription_monthly === 15.86 && pz.supplier_assumed === false,
+      "v14b #9: BASE + edf_trv -> grid 6 kVA");
+    let sub = collectCards(g.viewConfigs.get("apercu")).find((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign");
+    assert(sub && sub.primary === "EDF Tarif Bleu · Base option · 6 kVA" && sub.badge_icon === undefined &&
+      sub.secondary.includes("15.86 €/month incl. VAT · 190.32 €/year") && sub.secondary.includes("0.2001 €/kWh"),
+      `v14b #9: BASE subscription card (en) ${sub && sub.secondary}`);
+    assert(headings(g.viewConfigs.get("energie")).join("|") === "Day by day|Month by month|My costs", "v14b #9: costs section appears once priced");
+    assert(!collectCards(g.viewConfigs.get("apercu")).some((c) => c.type === "markdown" && c.title === "💡 Your prices"), "v14b #9: no invitation once priced");
+    g = await generateAll(variant(inviteFx, { config: { supplier: "other" } }));
+    pz = g.dash.views[0].strategy.discovery.pricing;
+    const inv = collectCards(g.viewConfigs.get("apercu")).find((c) => c.type === "markdown" && c.title === "💡 Your prices");
+    assert(pz.reason === "supplier_other" && inv && !/supplier: edf_trv/.test(inv.content) && /prices/.test(inv.content), "v14b #9: supplier other -> generic invitation");
+
+    // ── 10. PREF absent ──
+    const noPref = variant(gridFx);
+    delete noPref.states[`${P}pref`];
+    noPref.entity_registry = noPref.entity_registry.filter((e) => e.entity_id !== `${P}pref`);
+    g = await generateAll(noPref);
+    pz = g.dash.views[0].strategy.discovery.pricing;
+    assert(pz.source === "grid" && pz.prices.subscription_monthly === undefined && pz.grid_meta.kva === null, "v14b #10: no PREF -> kWh prices only");
+    sub = collectCards(g.viewConfigs.get("apercu")).find((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign");
+    assert(sub && sub.primary === "EDF Tarif Bleu · Option Tempo" && !sub.secondary.includes("€/mois") && sub.secondary.includes("0,1356 €/kWh"),
+      `v14b #10: subscription card without kVA/subscription (${sub && sub.primary})`);
+    const tbl = collectCards(g.viewConfigs.get("compteur")).find((c) => c.type === "markdown" && /Mes tarifs/.test(c.title ?? ""));
+    assert(tbl && !tbl.content.includes("Abonnement"), "v14b #10: no Abonnement line in the details table");
+    const mc = collectCards(g.viewConfigs.get("energie")).find((c) => c.type === "custom:plotly-graph" && c.hours_to_show === "13M" && /Coût/.test(c.title));
+    assert(mc && !/\+ 15\.8/.test(mc.entities[6].filters[1].map_y_numbers), "v14b #10: monthly cost without subscription term");
+
+    // ── 11. never 0 € ──
+    for (const name of order) {
+      const fx = JSON.parse(readFileSync(join(fixturesDir, `${name}.json`), "utf8"));
+      const gg = await generateAll(fx);
+      const s = JSON.stringify([...gg.viewConfigs.values()]);
+      assert(!/(^|[^\d.,])0(?:[.,]00?)? €/.test(s), `v14b #11: ${name} renders a 0 € somewhere`);
+      assert(!/"multiply":0[,}]/.test(s), `v14b #11: ${name} has a multiply: 0 filter`);
+      const pp = gg.dash.views[0]?.strategy?.discovery?.pricing; // no-zlinky has no strategy views
+      if (pp && pp.prices) assert(walkPrices(pp.prices).every((v) => Number.isFinite(v) && v > 0), `v14b #11: ${name} resolved a price <= 0`);
+    }
+    for (const src of [{ energy: tempoEnergy }, { grid: gridSrc() }, { grid: gridSrc("bundled") }]) {
+      assert(walkPrices(mod.resolvePrices(ctxT, src).prices).every((v) => v > 0), "v14b #11: resolvePrices never yields <= 0");
+    }
+
+    // ── 12. invariants: nodeps run of mono-tempo-grid ──
+    g = await generateAll(variant(gridFx, { deps: {} }));
+    const all12 = [...g.viewConfigs.values()].flatMap((v) => collectCards(v));
+    assert(!all12.some((c) => typeof c.type === "string" && c.type.startsWith("custom:")), "v14b #12: nodeps -> zero custom: card");
+    assert(!JSON.stringify([...g.viewConfigs.values()]).includes("card_mod"), "v14b #12: nodeps -> no card_mod");
+    const subMd = collectCards(g.viewConfigs.get("apercu")).find((c) => c.type === "markdown" && c.title === "💶 Mon abonnement");
+    assert(subMd && subMd.content.includes("EDF Tarif Bleu · Option Tempo · 6 kVA") && subMd.content.includes(`[source EDF](${GRID.source_url})`) &&
+      subMd.content.includes("15,80 € TTC/mois"), `v14b #12: markdown subscription fallback (${subMd && subMd.content.slice(0, 120)})`);
+    const chipsMd = collectCards(g.viewConfigs.get("energie")).find((c) => c.type === "markdown" && c.title === "💶 Prix du kWh");
+    assert(chipsMd && chipsMd.content.includes("HC Bleu 0,1356 €") && chipsMd.content.includes(" · "), "v14b #12: markdown price chips fallback");
+    assert(!collectCards(g.viewConfigs.get("energie")).some((c) => /Coût/.test(c.title ?? "")) &&
+      collectCards(g.viewConfigs.get("energie")).some((c) => c.type === "markdown" && /plotly/i.test(c.content ?? "")),
+      "v14b #12: nodeps -> cost graphs replaced by the plotly hint");
+    const tri = await generateAll(variant(JSON.parse(readFileSync(join(fixturesDir, "tri-hchp-synthetic.json"), "utf8")),
+      { deps: { "mini-graph-card": true, "plotly-graph": true, "mushroom-template-card": true } }));
+    const triChips = collectCards(tri.viewConfigs.get("apercu")).filter((c) => c.type === "custom:mushroom-chips-card");
+    assert(triChips.length === 1 && triChips[0].chips.length === 7, "v14b #12: tri overview STGE chips untouched (7)");
+
+    // ── 13. fr/en ──
+    const keys13 = ["card.subscription", "card.kwh_prices", "card.energy_table", "card.daily_cost", "sub.option_base", "sub.option_hchp",
+      "sub.option_hchp+", "sub.option_tempo", "sub.option_unknown", "sub.title_energy", "sub.title_user", "sub.monthly", "sub.monthly_plain",
+      "sub.now", "sub.per_kwh", "sub.src_grid", "sub.src_bundled", "sub.src_energy", "sub.src_user", "sub.assumed", "expl.subscription_grid",
+      "expl.subscription_energy", "expl.subscription_user", "expl.daily_cost", "expl.cost_source", "src.grid", "src.bundled", "src.energy",
+      "src.user", "invite.trv", "invite.generic", "invite.title", "price.src_grid", "price.src_bundled", "price.src_energy", "price.src_user",
+      "price.supplier_unknown", "head.cost"];
+    for (const k of keys13) {
+      assert(tFr(k) !== k && tEn(k) !== k && (k === "sub.per_kwh" || tFr(k) !== tEn(k)), `v14b #13: i18n key ${k} missing or identical in fr/en`);
+    }
+    assert(tFr("head.cost") === "Mes coûts" && tEn("head.cost") === "My costs", "v14b #13: head.cost renamed");
+    g = await generateAll(variant(gridFx, { config: { language: "en" } }));
+    sub = collectCards(g.viewConfigs.get("apercu")).find((c) => c.type === "custom:mushroom-template-card" && c.icon === "mdi:file-sign");
+    assert(sub && sub.primary === "EDF Tarif Bleu · Tempo option · 6 kVA" && sub.secondary.includes("15.80 €/month incl. VAT · 189.60 €/year") &&
+      sub.secondary.includes("EDF grid of 2026-08-01") && sub.secondary.includes("right now:"), `v14b #13: en subscription card (${sub && sub.secondary.slice(0, 80)})`);
+    assert(headings(g.viewConfigs.get("energie")).join("|") === "Day by day|Month by month|My costs", "v14b #13: en energy headings");
+    const enChips = collectCards(g.viewConfigs.get("energie")).find((c) => c.type === "custom:mushroom-chips-card");
+    assert(enChips && enChips.chips[0].content.includes("0.1356 €"), "v14b #13: en chips use a dot decimal");
+
+    // ── 14. serialization ──
+    g = await generateAll(gridFx);
+    const pzs = g.dash.views[0].strategy.discovery.pricing;
+    const ser = JSON.stringify(pzs);
+    assert(ser.length < 2000 && JSON.stringify(JSON.parse(ser)) === ser && !ser.includes("by_kva"), `v14b #14: pricing serializes small (${ser.length} chars) without the grid`);
+    for (const v of g.dash.views) {
+      if (v.strategy) assert(JSON.stringify(v.strategy.discovery.pricing) === ser, `v14b #14: view ${v.path} carries the same pricing`);
+    }
+
+    // ── 15. no pending timers / total runtime ──
+    // Deviation from the plan (whole run < 5 s): the full harness already takes ~4.5 s locally
+    // (part-A Jinja renders spawn python), so a whole-run budget would flake on CI. The block
+    // runs ~30 loadPricing / generateAll calls: one leaked 4 s deadline would exceed 3 s.
+    assert(Date.now() - T0 < 3000, `v14b #15: block took ${Date.now() - T0} ms (> 3 s: a pending pricing timer?)`);
+
+    // ── README / CHANGELOG / CI / no version bump ──
+    const readme = readFileSync(join(here, "..", "README.md"), "utf8");
+    for (const s of ["## 💶 Tarifs & coûts", "### Tariffs & costs", "| `supplier` |", "| `tariff_source` |", "| `tariff_url` |",
+      "sync_bundled_tariffs.py", "Mon abonnement & mes coûts"]) {
+      assert(readme.includes(s), `v14b README: missing "${s}"`);
+    }
+    const changelog = readFileSync(join(here, "..", "CHANGELOG.md"), "utf8");
+    assert(/^## \[1\.4\.0\] — 2026-09-02/m.test(changelog) && changelog.includes("resolvePrices") && changelog.includes("sync_bundled_tariffs.py"),
+      "v14b CHANGELOG: dated 1.4.0 entry");
+    assert(/^\[1\.4\.0\]: https:\/\/github\.com\/altzone\/zlinky-one\/releases\/tag\/v1\.4\.0$/m.test(changelog), "v14b CHANGELOG: 1.4.0 release link");
+    for (const h of ["### Ajouté", "### Modifié", "### Corrigé"]) {
+      const block = changelog.slice(changelog.indexOf("## [1.4.0]"), changelog.indexOf("## [1.3.0]"));
+      assert(block.includes(h), `v14b CHANGELOG: 1.4.0 entry has a ${h} section`);
+    }
+    const wf = (n) => readFileSync(join(here, "..", ".github", "workflows", n), "utf8");
+    assert(wf("validate.yml").includes("sync_bundled_tariffs.py --check") && wf("release.yml").includes("sync_bundled_tariffs.py --check"),
+      "v14b CI: --check step in validate.yml and release.yml");
+    const upd = wf("update-tariffs.yml");
+    assert(upd.includes("sync_bundled_tariffs.py") && upd.includes("node --check") && upd.includes("git add tariffs/ dist/zlinky-dashboard.js") &&
+      upd.includes("setup-node"), "v14b CI: update-tariffs.yml resyncs + syntax-checks the bundle");
+    const pkg14 = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
+    assert(mod.VERSION === "1.4.0" && pkg14.version === "1.4.0", "v14b: VERSION / package.json must be 1.4.0");
+    // README (fr + en) documents every public option of KNOWN_OPTIONS, and only those.
+    const documented = new Set([...readme.matchAll(/^\| `([a-z_]+)(?:\.[a-z_]+)?` /gm)].map((m) => m[1]));
+    const internal = new Set(["type", "discovery", "deps", "options"]);
+    const publicOptions = [...mod.KNOWN_OPTIONS].filter((k) => !internal.has(k));
+    for (const k of publicOptions) assert(documented.has(k), `v14b README: option \`${k}\` has no table row`);
+    for (const k of documented) assert(mod.KNOWN_OPTIONS.has(k), `v14b README: table row \`${k}\` is not a known option`);
+    for (const s of ["## ⚡ Watts et cos φ", "### Watts and power factor", "| `non_active_var` |", "| `active_power_entity` |",
+      "Watts estimés", "pas une facture", "not a bill"]) {
+      assert(readme.includes(s), `v14b README: missing "${s}"`);
+    }
+  } catch (err) {
+    failures.push(`unhandled error: ${err.stack || err}`);
+  }
+  if (failures.length) {
+    failedFixtures++;
+    console.error(`FAIL unit-tests-v14b (${failures.length}/${checks} assertions failed)`);
+    for (const f of failures) console.error(`   - ${f}`);
+  } else {
+    console.log(`PASS unit-tests-v14b (${checks} assertions)`);
   }
 }
 

@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -168,7 +168,7 @@ export const I18N = {
     "head.grid_quality": "Qualité du réseau",
     "head.day_by_day": "Jour par jour",
     "head.month_by_month": "Mois par mois",
-    "head.cost": "Le coût",
+    "head.cost": "Mes coûts",
     "card.load_curve_human": "Consommation moyenne par demi-heure",
     "records.peak_today": "Pic du jour",
     "records.peak_yesterday": "Pic d'hier",
@@ -176,6 +176,51 @@ export const I18N = {
     "records.caption":
       "Le pic, c'est la plus forte puissance appelée sur la journée (SMAXSN). Tant qu'il reste sous 100 %, votre abonnement tient la charge.",
     "expl.sinsts": "La puissance appelée en ce moment (VA) — ce que surveille votre disjoncteur.",
+    // v1.4 — watts & cos φ (D0)
+    "expl.watts_model":
+      "Le compteur mesure des VA ; vos watts sont estimés à partir de votre courbe de charge (puissance non active ≈ {n} VAR mesurée sur 3 jours).",
+    "expl.watts_nohistory":
+      "≈ W : le compteur ne mesure que des VA ; pas encore assez d'historique pour affiner (les watts affichés valent les VA).",
+    "expl.watts_off": "W ≈ VA : conversion désactivée (`non_active_var: 0`).",
+    "expl.watts_option": "Le compteur mesure des VA ; vos watts sont estimés avec la puissance non active fixée à {n} VAR (`non_active_var`).",
+    "expl.watts_entity": "Vos watts viennent du capteur {entity} ; le compteur, lui, mesure des VA.",
+    "expl.gauge_pct": "La jauge reste en VA rapportés à votre abonnement : c'est ce que voit le disjoncteur.",
+    "card.power_factor": "Facteur de puissance",
+    "cos.estimated": "estimé",
+    "cos.measured": "mesuré",
+    "cos.secondary": "dernière demi-heure mesurée : {cos} ({time} · {p} W / {s} VA) · typique 3 j : {median}",
+    "cos.secondary_none": "aucune demi-heure mesurée pour l'instant",
+    "cos.secondary_manual": "modèle fixé manuellement (`non_active_var`: {n} VAR), historique non consulté",
+    "expl.cos_phi":
+      "cos φ = puissance active ÷ apparente. Proche de 1 : chauffage, plaques, chauffe-eau (résistif) ; bas : veilles, électronique, moteurs. Enedis facture les kWh actifs, le disjoncteur voit les VA.",
+    "head.real_power": "Ma puissance réelle",
+    "card.real_vs_apparent": "Puissance réelle vs apparente (24 h)",
+    "trace.active_est": "Puissance active (estimée)",
+    "trace.active_measured": "Puissance active (capteur)",
+    "expl.real_vs_apparent":
+      "Vos VA convertis en W par le modèle (puissance non active {n} VAR) face à la courbe de charge Enedis (CCASN, moyenne 30 min) : les deux doivent se superposer.",
+    "expl.real_vs_apparent_entity":
+      "Votre capteur {entity} (W) face à la courbe de charge Enedis (CCASN, moyenne 30 min) : les deux doivent se superposer.",
+    "expl.real_vs_apparent_nohistory":
+      "Vos VA bruts (≈ W : pas de modèle pour l'instant) face à la courbe de charge Enedis (CCASN, moyenne 30 min) : l'écart entre les deux, c'est la puissance non active.",
+    "card.power_factor_3d": "Facteur de puissance (3 j)",
+    "trace.cos_measured": "cos φ mesuré (30 min)",
+    "trace.cos_model": "cos φ estimé (modèle)",
+    "expl.cos_graph":
+      "mesuré = courbe de charge Enedis ÷ moyenne des VA sur la même demi-heure ; estimé = modèle appliqué aux VA instantanés.",
+    "expl.cos_graph_nomodel":
+      "mesuré = courbe de charge Enedis ÷ moyenne des VA sur la même demi-heure (pas de courbe « modèle » tant que la puissance non active n'est pas estimée).",
+    "card.watts_sensor": "Pour des courbes en W",
+    "watts_sensor.name": "Puissance active estimée",
+    "watts_sensor.body":
+      "mini-graph-card et les cartes natives ne convertissent pas : pour des courbes en watts partout, ajoutez ce capteur *template* (puissance non active ≈ {n} VAR, calée sur votre historique) dans `configuration.yaml`, puis rechargez les entités template.",
+    "watts_sensor.after":
+      "Le tableau de bord le détecte automatiquement (`unique_id` `zlinky_one_active_power` ou nom « Puissance active estimée ») et bascule toutes ses cartes dessus — ou indiquez-le avec `active_power_entity`.",
+    "card.phase_watts": "Puissance par phase (≈ W)",
+    "expl.phase_watts":
+      "Watts par phase estimés au prorata des VA de chaque phase (Pᵢ ≈ Sᵢ × P/S) — le modèle n'est calé que sur le total.",
+    "warn.active_power_entity_missing":
+      "`active_power_entity` {entity} est introuvable dans Home Assistant — les watts restent estimés par le modèle.",
     "expl.injected":
       "La puissance que votre installation renvoie au réseau en ce moment (production solaire…).",
     "expl.tempo_hero":
@@ -199,7 +244,7 @@ export const I18N = {
     "expl.daily_bars_base": "Chaque barre = un jour de consommation. Boutons 7j / 30j / 90j pour zoomer.",
     "expl.monthly_bars": "Chaque barre = un mois. Idéal pour comparer d'une facture à l'autre.",
     "expl.cost":
-      "Une estimation, pas une facture : l'énergie de chaque période × vos prix configurés, plus l'abonnement.",
+      "Une estimation, pas une facture : l'énergie de chaque période × le prix du kWh, plus l'abonnement.",
     "warn.missing_card_mod":
       "- **card-mod** — accents de couleur et animations ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin))",
 
@@ -231,7 +276,7 @@ export const I18N = {
     "warn.missing_mini_graph":
       "- **mini-graph-card** — sparklines avancées ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin))",
     "warn.missing_plotly":
-      "- **Plotly Graph Card** — courbes de charge et barres d'énergie empilées, carte de coût ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
+      "- **Plotly Graph Card** — courbes de charge, puissance réelle en W et facteur de puissance, barres d'énergie empilées, carte de coût ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
     "warn.missing_mushroom":
       "- **Mushroom** — cartes Tempo / identité du compteur plus élégantes ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=piitaya&repository=lovelace-mushroom&category=plugin))",
     "warn.missing_entities": "Entités manquantes",
@@ -254,7 +299,7 @@ export const I18N = {
       "Pour en choisir un autre, ajoutez `device_id:` à la configuration de la stratégie. Candidats : {list}",
     "warn.unknown_option": "Option de configuration inconnue : {list}",
     "warn.bad_option": "Options ignorées (valeur invalide) : {list}",
-    "warn.bad_prices": "Option `prices` mal formée (valeurs non numériques) : {list} — cartes de coût désactivées.",
+    "warn.bad_prices": "Option `prices` mal formée (valeurs non numériques ou aucun prix) : {list} — cartes de coût désactivées.",
     "warn.cost_needs_plotly": "La carte « Coût mensuel estimé » nécessite Plotly Graph Card.",
     "warn.cost_needs_stats":
       "La carte « Coût mensuel estimé » nécessite que tous les index EASF concernés disposent de statistiques long terme " +
@@ -322,6 +367,53 @@ export const I18N = {
     "relay.title": "Relais",
     "relay.closed": "Fermé",
     "relay.open": "Ouvert",
+    // v1.4 (D1/D2): tariffs & costs
+    "card.subscription": "Mon abonnement",
+    "card.kwh_prices": "Prix du kWh",
+    "card.energy_table": "Détail kWh et € par période",
+    "expl.energy_native_prices": "Les € de ce tableau viennent des prix saisis dans le tableau de bord Énergie de Home Assistant, pas de ceux utilisés par ZLinky One pour les cartes ci-dessous.",
+    "card.daily_cost": "Coût par jour (7 j)",
+    "sub.option_base": "Option Base",
+    "sub.option_hchp": "Option Heures Creuses",
+    "sub.option_hchp+": "Option Heures Super Creuses",
+    "sub.option_tempo": "Option Tempo",
+    "sub.option_unknown": "Contrat",
+    "sub.title_energy": "Mes prix (tableau Énergie)",
+    "sub.title_user": "Mes prix (configurés)",
+    "sub.monthly": "{m} € TTC/mois · {y} €/an",
+    "sub.monthly_plain": "{m} €/mois · {y} €/an",
+    "sub.now": "en ce moment :",
+    "sub.per_kwh": "€/kWh",
+    "sub.src_grid": "grille du {date} · source EDF · indicatif",
+    "sub.src_bundled": "grille embarquée du {date} · indicatif (dépôt injoignable)",
+    "sub.src_energy": "prix de votre tableau de bord Énergie",
+    "sub.src_user": "prix configurés (`prices`)",
+    "sub.assumed": "fournisseur présumé — le compteur ne l'indique pas (`supplier: other` si ce n'est pas EDF)",
+    "expl.subscription_grid":
+      "Une estimation d'après la grille publique EDF : votre facture réelle peut différer (offre, taxes, mensualisation).",
+    "expl.subscription_energy":
+      "Ces prix viennent de votre tableau de bord Énergie (Paramètres → Tableaux de bord → Énergie) — modifiez-les là-bas.",
+    "expl.subscription_user": "Ces prix viennent de l'option `prices` de la stratégie.",
+    "expl.daily_cost":
+      "Chaque barre = un jour, découpée par période × prix du kWh (abonnement exclu). La dernière barre est l'estimation d'aujourd'hui.",
+    "expl.cost_source": "Prix : {src}.",
+    "src.grid": "grille EDF Tarif Bleu du {date}",
+    "src.bundled": "grille embarquée du {date}",
+    "src.energy": "tableau de bord Énergie",
+    "src.user": "option `prices`",
+    "invite.trv":
+      "Vous êtes chez **EDF au Tarif Bleu** ? Ajoutez `supplier: edf_trv` à la stratégie pour afficher votre abonnement et vos prix du kWh (grille publique, mise à jour automatiquement).\nAutre fournisseur : renseignez l'option `prices` (voir README) ou configurez vos index dans le tableau de bord **Énergie** de Home Assistant.",
+    "invite.generic":
+      "Pour afficher vos coûts : renseignez l'option `prices` (voir README) ou configurez vos index dans le tableau de bord **Énergie** de Home Assistant.",
+    "invite.no_pref":
+      "Grille EDF Tarif Bleu trouvée, mais votre **puissance souscrite (PREF)** est absente ou hors grille : impossible de choisir la ligne de prix. Vérifiez l'entité PREF (mode TIC standard) ou renseignez l'option `prices` (voir README).",
+    "invite.title": "💡 Vos tarifs",
+    "price.src_grid": "Source : grille EDF Tarif Bleu du {date} ([PDF]({url})) · indicatif",
+    "price.src_bundled": "Source : grille embarquée du {date} ([PDF]({url})) · indicatif",
+    "price.src_energy": "Source : votre tableau de bord Énergie",
+    "price.src_user": "Source : option `prices`",
+    "price.supplier_unknown":
+      "Fournisseur : non identifiable par le compteur (NGTF = {ngtf}) — EDF Tarif Bleu présumé ; sinon `supplier: other`.",
   },
   en: {
     "view.overview": "Overview",
@@ -468,7 +560,7 @@ export const I18N = {
     "head.grid_quality": "Grid quality",
     "head.day_by_day": "Day by day",
     "head.month_by_month": "Month by month",
-    "head.cost": "The cost",
+    "head.cost": "My costs",
     "card.load_curve_human": "Average consumption per half-hour",
     "records.peak_today": "Today's peak",
     "records.peak_yesterday": "Yesterday's peak",
@@ -476,6 +568,51 @@ export const I18N = {
     "records.caption":
       "The peak is the highest power drawn over the day (SMAXSN). As long as it stays under 100 %, your subscription can take the load.",
     "expl.sinsts": "The power you are drawing right now (VA) — what your breaker watches.",
+    // v1.4 — watts & cos φ (D0)
+    "expl.watts_model":
+      "The meter measures VA; your watts are estimated from your load curve (non-active power ≈ {n} VAR measured over 3 days).",
+    "expl.watts_nohistory":
+      "≈ W: the meter only measures VA; not enough history yet to refine (the watts shown equal the VA).",
+    "expl.watts_off": "W ≈ VA: conversion disabled (`non_active_var: 0`).",
+    "expl.watts_option": "The meter measures VA; your watts are estimated with the non-active power fixed at {n} VAR (`non_active_var`).",
+    "expl.watts_entity": "Your watts come from the {entity} sensor; the meter itself measures VA.",
+    "expl.gauge_pct": "The gauge stays in VA against your contract: that is what the breaker sees.",
+    "card.power_factor": "Power factor",
+    "cos.estimated": "estimated",
+    "cos.measured": "measured",
+    "cos.secondary": "last measured half-hour: {cos} ({time} · {p} W / {s} VA) · typical over 3 d: {median}",
+    "cos.secondary_none": "no measured half-hour yet",
+    "cos.secondary_manual": "model set by hand (`non_active_var`: {n} VAR), history not read",
+    "expl.cos_phi":
+      "cos φ = active ÷ apparent power. Near 1: heating, hobs, water heater (resistive); low: standby, electronics, motors. Enedis bills active kWh, the breaker sees VA.",
+    "head.real_power": "My real power",
+    "card.real_vs_apparent": "Real vs apparent power (24 h)",
+    "trace.active_est": "Active power (estimated)",
+    "trace.active_measured": "Active power (sensor)",
+    "expl.real_vs_apparent":
+      "Your VA converted to W by the model (non-active power {n} VAR) against the Enedis load curve (CCASN, 30-min mean): both should overlap.",
+    "expl.real_vs_apparent_entity":
+      "Your {entity} sensor (W) against the Enedis load curve (CCASN, 30-min mean): both should overlap.",
+    "expl.real_vs_apparent_nohistory":
+      "Your raw VA (≈ W: no model yet) against the Enedis load curve (CCASN, 30-min mean): the gap between the two is the non-active power.",
+    "card.power_factor_3d": "Power factor (3 d)",
+    "trace.cos_measured": "measured cos φ (30 min)",
+    "trace.cos_model": "estimated cos φ (model)",
+    "expl.cos_graph":
+      "measured = Enedis load curve ÷ mean VA over the same half-hour; estimated = the model applied to instantaneous VA.",
+    "expl.cos_graph_nomodel":
+      "measured = Enedis load curve ÷ mean VA over the same half-hour (no \"model\" curve until the non-active power is estimated).",
+    "card.watts_sensor": "For curves in W",
+    "watts_sensor.name": "Estimated active power",
+    "watts_sensor.body":
+      "mini-graph-card and the built-in cards do not convert: for watt curves everywhere, add this *template* sensor (non-active power ≈ {n} VAR, calibrated on your history) to `configuration.yaml`, then reload the template entities.",
+    "watts_sensor.after":
+      "The dashboard detects it automatically (`unique_id` `zlinky_one_active_power` or the name \"Estimated active power\") and switches every card to it — or point to it with `active_power_entity`.",
+    "card.phase_watts": "Power per phase (≈ W)",
+    "expl.phase_watts":
+      "Per-phase watts estimated pro rata of each phase's VA (Pᵢ ≈ Sᵢ × P/S) — the model is only calibrated on the total.",
+    "warn.active_power_entity_missing":
+      "`active_power_entity` {entity} was not found in Home Assistant — watts stay estimated by the model.",
     "expl.injected":
       "The power your installation is feeding back to the grid right now (solar production…).",
     "expl.tempo_hero":
@@ -499,7 +636,7 @@ export const I18N = {
     "expl.daily_bars_base": "Each bar = one day of consumption. Use the 7d / 30d / 90d buttons to zoom.",
     "expl.monthly_bars": "Each bar = one month. Ideal for comparing bill to bill.",
     "expl.cost":
-      "An estimate, not a bill: each period's energy × your configured prices, plus the subscription.",
+      "An estimate, not a bill: each period's energy × the kWh price, plus the subscription.",
     "warn.missing_card_mod":
       "- **card-mod** — colour accents and animations ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin))",
 
@@ -531,7 +668,7 @@ export const I18N = {
     "warn.missing_mini_graph":
       "- **mini-graph-card** — advanced sparklines ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin))",
     "warn.missing_plotly":
-      "- **Plotly Graph Card** — load curves, stacked energy bars, cost card ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
+      "- **Plotly Graph Card** — load curves, real power in W and power factor, stacked energy bars, cost card ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
     "warn.missing_mushroom":
       "- **Mushroom** — nicer Tempo / meter-identity cards ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=piitaya&repository=lovelace-mushroom&category=plugin))",
     "warn.missing_entities": "Missing entities",
@@ -554,7 +691,7 @@ export const I18N = {
       "To pick another, add `device_id:` to the strategy configuration. Candidates: {list}",
     "warn.unknown_option": "Unknown configuration option: {list}",
     "warn.bad_option": "Options ignored (invalid value): {list}",
-    "warn.bad_prices": "Malformed `prices` option (non-numeric values): {list} — cost cards disabled.",
+    "warn.bad_prices": "Malformed `prices` option (non-numeric values or no price at all): {list} — cost cards disabled.",
     "warn.cost_needs_plotly": "The \"Estimated monthly cost\" card requires Plotly Graph Card.",
     "warn.cost_needs_stats":
       "The \"Estimated monthly cost\" card requires long-term statistics (`state_class: total_increasing`) " +
@@ -622,6 +759,53 @@ export const I18N = {
     "relay.title": "Relay",
     "relay.closed": "Closed",
     "relay.open": "Open",
+    // v1.4 (D1/D2): tariffs & costs
+    "card.subscription": "My subscription",
+    "card.kwh_prices": "kWh prices",
+    "card.energy_table": "kWh and € per period",
+    "expl.energy_native_prices": "The € in this table come from the prices entered in Home Assistant's Energy dashboard, not from the ones ZLinky One uses for the cards below.",
+    "card.daily_cost": "Daily cost (7 d)",
+    "sub.option_base": "Base option",
+    "sub.option_hchp": "Off-peak option",
+    "sub.option_hchp+": "Super off-peak option",
+    "sub.option_tempo": "Tempo option",
+    "sub.option_unknown": "Contract",
+    "sub.title_energy": "My prices (Energy dashboard)",
+    "sub.title_user": "My prices (configured)",
+    "sub.monthly": "{m} €/month incl. VAT · {y} €/year",
+    "sub.monthly_plain": "{m} €/month · {y} €/year",
+    "sub.now": "right now:",
+    "sub.per_kwh": "€/kWh",
+    "sub.src_grid": "EDF grid of {date} · indicative",
+    "sub.src_bundled": "bundled grid of {date} · indicative (repository unreachable)",
+    "sub.src_energy": "prices from your Energy dashboard",
+    "sub.src_user": "configured prices (`prices`)",
+    "sub.assumed": "supplier presumed — the meter does not report it (`supplier: other` if not EDF)",
+    "expl.subscription_grid":
+      "An estimate from EDF's public price grid: your actual bill may differ (offer, taxes, instalments).",
+    "expl.subscription_energy":
+      "These prices come from your Energy dashboard (Settings → Dashboards → Energy) — edit them there.",
+    "expl.subscription_user": "These prices come from the strategy's `prices` option.",
+    "expl.daily_cost":
+      "Each bar = one day, split by period × kWh price (subscription excluded). The last bar is today's estimate.",
+    "expl.cost_source": "Prices: {src}.",
+    "src.grid": "EDF Tarif Bleu grid of {date}",
+    "src.bundled": "bundled grid of {date}",
+    "src.energy": "Energy dashboard",
+    "src.user": "`prices` option",
+    "invite.trv":
+      "Are you on **EDF's regulated Tarif Bleu**? Add `supplier: edf_trv` to the strategy to show your subscription and kWh prices (public grid, updated automatically).\nOther supplier: fill in the `prices` option (see README) or configure your indexes in Home Assistant's **Energy** dashboard.",
+    "invite.generic":
+      "To show your costs: fill in the `prices` option (see README) or configure your indexes in Home Assistant's **Energy** dashboard.",
+    "invite.no_pref":
+      "EDF Tarif Bleu grid found, but your **subscribed power (PREF)** is missing or outside the grid: no price row can be picked. Check the PREF entity (standard TIC mode) or fill in the `prices` option (see README).",
+    "invite.title": "💡 Your prices",
+    "price.src_grid": "Source: EDF Tarif Bleu grid of {date} ([PDF]({url})) · indicative",
+    "price.src_bundled": "Source: bundled grid of {date} ([PDF]({url})) · indicative",
+    "price.src_energy": "Source: your Energy dashboard",
+    "price.src_user": "Source: `prices` option",
+    "price.supplier_unknown":
+      "Supplier: cannot be identified from the meter (NGTF = {ngtf}) — EDF Tarif Bleu presumed; otherwise `supplier: other`.",
   },
 };
 
@@ -1075,8 +1259,45 @@ export async function discover(hass, options = {}) {
     prefVA,
     powerEntity: power.total,
     phasePowerEntities: power.phases,
+    activePowerEntity: findActivePowerEntity(hass, entities, options, { deviceId: device.id, map }),
     missing,
   };
+}
+
+/** v1.4 (D0c): optional user-side "Puissance active estimée" template sensor
+ *  (W). `options.active_power_entity` wins (must exist in hass.states);
+ *  otherwise auto-detect on the WHOLE entity registry (the template sensor is
+ *  not attached to the ZLinky device): unique_id exactly
+ *  `zlinky_one_active_power` (what the emitted YAML sets), or original_name /
+ *  friendly_name exactly "Puissance active estimée" / "Estimated active
+ *  power". Returns an entity_id or null. When set, every card except the
+ *  gauge switches to it (D0c).
+ *  The ZLinky device's OWN entities are never candidates: with the very
+ *  common z2m device name "ZLinky One", z2m names CCASN
+ *  `sensor.zlinky_one_active_power` (30-min average, stale) — a substring
+ *  match would silently pick it as the "real-time W" sensor. So entities of
+ *  the discovered device (device_id / z2m unique_id / mapped entity_ids) are
+ *  skipped and entity_id substrings are not matched at all. */
+export function findActivePowerEntity(hass, entities, options = {}, own = {}) {
+  const opt = options.active_power_entity;
+  if (typeof opt === "string" && ENTITY_ID_RE.test(opt)) return hass.states[opt] ? opt : null;
+  const NAMES = new Set(["puissance active estimée", "puissance active estimee", "estimated active power"]);
+  const nameOf = (e) => String(e.original_name || e.name || "").trim().toLowerCase();
+  const ownIds = new Set(Object.values(own.map || {}));
+  const isOwn = (e) =>
+    (own.deviceId && e.device_id === own.deviceId) || ownIds.has(e.entity_id) || !!parseUniqueId(e.unique_id);
+  for (const e of entities || []) {
+    if (e.disabled_by || !e.entity_id || !e.entity_id.startsWith("sensor.") || isOwn(e)) continue;
+    if (String(e.unique_id || "") === "zlinky_one_active_power" || NAMES.has(nameOf(e))) {
+      if (hass.states[e.entity_id]) return e.entity_id;
+    }
+  }
+  for (const eid of Object.keys(hass.states || {})) {
+    if (!eid.startsWith("sensor.") || ownIds.has(eid)) continue;
+    const fn = String(hass.states[eid]?.attributes?.friendly_name || "").trim().toLowerCase();
+    if (NAMES.has(fn)) return eid;
+  }
+  return null;
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -1148,10 +1369,542 @@ function stateOf(hass, eid) {
   return eid && hass.states[eid] ? hass.states[eid].state : undefined;
 }
 
-const KNOWN_OPTIONS = new Set([
+/* ── v1.4 tariffs & costs (D1) ──────────────────────────────────────────────
+ * Price resolution, in priority order (resolvePrices):
+ *   1. `options.prices` (user) — a malformed object disables costs (bad_prices)
+ *   2. Home Assistant Energy dashboard prices (energy/get_prefs, both storage
+ *      formats: legacy `flow_from[]` (core 2026.2 and earlier, checked live)
+ *      and the newer unified grid source, prices directly on the source)
+ *   3. public EDF Tarif Bleu grid (tariffs/fr-edf-tarif-bleu.json fetched from
+ *      the repository, 24 h localStorage cache, bundled snapshot as fallback) —
+ *      only when the supplier is confirmed (`supplier: edf_trv`) or presumed
+ *      (TEMPO calendar). The meter never reports the supplier (no field in the
+ *      TIC), so BASE / HC-HP users get an invitation instead of a guess.
+ *   4. nothing → no price / cost card (never « 0 € »).
+ * All I/O is bounded by ONE shared deadline (PRICING_TIMEOUT_MS) and injected
+ * for tests; every helper here is JSON-only and never throws.
+ */
+export const DEFAULT_TARIFF_URL =
+  "https://raw.githubusercontent.com/altzone/zlinky-one/main/tariffs/fr-edf-tarif-bleu.json";
+export const TARIFF_CACHE_KEY = "zlinky_one_tariffs_v1";
+const TARIFF_CACHE_TTL_MS = 24 * 3600e3;
+const PRICING_TIMEOUT_MS = 4000;
+const SUPPLIERS = new Set(["auto", "edf_trv", "other"]);
+const TARIFF_SOURCES = new Set(["auto", "bundled", "off"]);
+const TARIFF_URL_RE = /^https?:\/\/[^\s'"<>]+$/;
+/** discovery.tariff -> grid option key (hchp+ / unknown have no public grid) */
+const GRID_OPTION_FOR = { base: "BASE", hchp: "HCHP", tempo: "TEMPO" };
+const TEMPO_KEYS = ["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"];
+export const EMPTY_PRICING = Object.freeze({
+  prices: null, source: null, grid_meta: null, supplier_assumed: false, energy_match: false, reason: "none",
+});
+
+/* @tariffs-start */
+// Generated by scripts/sync_bundled_tariffs.py from tariffs/*.json — DO NOT EDIT BY HAND.
+export const BUNDLED_TARIFFS = {
+  "fr-edf-tarif-bleu": {"schema":1,"supplier":"EDF","offer":"Tarif Bleu","regulated":true,"currency":"EUR","taxes_included":true,"source_url":"https://particulier.edf.fr/content/dam/2-Actifs/Documents/Offres/Grille_prix_Tarif_Bleu.pdf","applicable_from":"2026-08-01","options":{"BASE":{"ngtf":["BASE"],"index_map":{"EASF01":"BASE"},"by_kva":{"3":{"subscription_eur_month":12.13,"kwh_eur":{"BASE":0.2001}},"6":{"subscription_eur_month":15.86,"kwh_eur":{"BASE":0.2001}},"9":{"subscription_eur_month":19.88,"kwh_eur":{"BASE":0.1985}},"12":{"subscription_eur_month":23.76,"kwh_eur":{"BASE":0.1985}},"15":{"subscription_eur_month":27.4,"kwh_eur":{"BASE":0.1985}},"18":{"subscription_eur_month":31.14,"kwh_eur":{"BASE":0.1985}},"24":{"subscription_eur_month":39.14,"kwh_eur":{"BASE":0.1985}},"30":{"subscription_eur_month":46.47,"kwh_eur":{"BASE":0.1985}},"36":{"subscription_eur_month":53.88,"kwh_eur":{"BASE":0.1985}}}},"HCHP":{"ngtf":["H PLEINE/CREUSE"],"index_map":{"EASF01":"HC","EASF02":"HP"},"by_kva":{"3":{"subscription_eur_month":12.13,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"6":{"subscription_eur_month":15.86,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"9":{"subscription_eur_month":19.88,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"12":{"subscription_eur_month":23.76,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"15":{"subscription_eur_month":27.4,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"18":{"subscription_eur_month":31.14,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"24":{"subscription_eur_month":39.14,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"30":{"subscription_eur_month":46.47,"kwh_eur":{"HP":0.2142,"HC":0.1589}},"36":{"subscription_eur_month":53.88,"kwh_eur":{"HP":0.2142,"HC":0.1589}}}},"TEMPO":{"ngtf":["TEMPO"],"index_map":{"EASF01":"HC_BLEU","EASF02":"HP_BLEU","EASF03":"HC_BLANC","EASF04":"HP_BLANC","EASF05":"HC_ROUGE","EASF06":"HP_ROUGE"},"by_kva":{"6":{"subscription_eur_month":15.8,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"9":{"subscription_eur_month":19.7,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"12":{"subscription_eur_month":23.5,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"15":{"subscription_eur_month":27.01,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"18":{"subscription_eur_month":30.69,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"24":{"subscription_eur_month":38.21,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"30":{"subscription_eur_month":45.82,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}},"36":{"subscription_eur_month":53.76,"kwh_eur":{"HC_BLEU":0.1356,"HP_BLEU":0.1654,"HC_BLANC":0.1536,"HP_BLANC":0.1921,"HC_ROUGE":0.1615,"HP_ROUGE":0.7295}}}}},"extracted_at":"2026-09-02T07:59:55Z"},
+};
+/* @tariffs-end */
+const BUNDLED_GRID = BUNDLED_TARIFFS["fr-edf-tarif-bleu"];
+
+/** Schema-1 grid validation. Returns true only when every consumer below can
+ *  trust the object; anything else is treated as "no grid" (never throws). */
+export function validateGrid(g) {
+  try {
+    if (!g || typeof g !== "object" || g.schema !== 1) return false;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(g.applicable_from))) return false;
+    if (typeof g.source_url !== "string" || !TARIFF_URL_RE.test(g.source_url)) return false;
+    if (!g.options || typeof g.options !== "object" || !Object.keys(g.options).length) return false;
+    for (const opt of Object.values(g.options)) {
+      if (!opt || typeof opt.index_map !== "object" || !opt.by_kva || typeof opt.by_kva !== "object") return false;
+      const keys = Object.values(opt.index_map);
+      if (!keys.length || !keys.every((k) => typeof k === "string")) return false;
+      const rows = Object.values(opt.by_kva);
+      if (!rows.length) return false;
+      for (const row of rows) {
+        const sub = Number(row && row.subscription_eur_month);
+        if (!(Number.isFinite(sub) && sub > 0)) return false;
+        if (!row.kwh_eur || !keys.every((k) => Number.isFinite(Number(row.kwh_eur[k])) && Number(row.kwh_eur[k]) > 0)) return false;
+      }
+    }
+    return true;
+  } catch (err) { return false; }
+}
+
+/** Grid -> `options.prices`-shaped object for one option + PREF (kVA).
+ *  Returns null when nothing can be priced. Row match = String(round(prefKVA)).
+ *  No row: kWh prices only if identical on every row (BASE differs by kVA:
+ *  never guess), no subscription. */
+export function gridPrices(grid, optKey, prefKVA) {
+  const opt = grid && grid.options && grid.options[optKey];
+  if (!opt) return null;
+  const rows = opt.by_kva;
+  const kvaKey = Number.isFinite(prefKVA) && prefKVA > 0 ? String(Math.round(prefKVA)) : null;
+  const row = kvaKey && rows[kvaKey] ? rows[kvaKey] : null;
+  const keys = Object.values(opt.index_map);
+  let kwh = row ? row.kwh_eur : null;
+  if (!kwh) {
+    const all = Object.values(rows);
+    const first = all[0].kwh_eur;
+    const uniform = keys.every((k) => all.every((r) => Number(r.kwh_eur[k]) === Number(first[k])));
+    kwh = uniform ? first : null;
+  }
+  if (!kwh) return null;
+  const prices = {};
+  const target = optKey === "TEMPO" ? (prices.tempo = {}) : prices;
+  for (const k of keys) {
+    const v = Number(kwh[k]);
+    if (Number.isFinite(v) && v > 0) target[k.toLowerCase()] = v; // HC_BLEU -> hc_bleu, HP -> hp, BASE -> base
+  }
+  if (!Object.keys(target).length) return null;
+  if (row && Number(row.subscription_eur_month) > 0) prices.subscription_monthly = Number(row.subscription_eur_month);
+  return { prices, kva: row ? kvaKey : null };
+}
+
+/** energy/get_prefs result -> prices for OUR entities (both storage formats).
+ *  EAST (current_summ_delivered) is accepted as the BASE source (tier 1 wins).
+ *  Returns { prices: object|null, matched: string[] } ; never throws. */
+export function energyPricesFromPrefs(prefs, map, tariff, states = {}) {
+  const flows = [];
+  for (const src of (prefs && Array.isArray(prefs.energy_sources)) ? prefs.energy_sources : []) {
+    if (!src || src.type !== "grid") continue;
+    if (Array.isArray(src.flow_from)) flows.push(...src.flow_from); // legacy format (core 2026.2, checked live)
+    else flows.push(src); // newer unified grid source (prices directly on the source)
+  }
+  const propOf = {};
+  for (let n = 1; n <= 10; n++) if (map[`current_tier${n}_summ_delivered`]) propOf[map[`current_tier${n}_summ_delivered`]] = n;
+  if (map.current_summ_delivered) propOf[map.current_summ_delivered] = 0; // EAST
+  const priceOf = (f) => {
+    if (Number.isFinite(f.number_energy_price) && f.number_energy_price > 0) return f.number_energy_price;
+    if (typeof f.entity_energy_price === "string" && states[f.entity_energy_price]) {
+      const v = parseFloat(states[f.entity_energy_price].state);
+      if (Number.isFinite(v) && v > 0) return v;
+    }
+    return null; // stat_cost-only flows carry no €/kWh
+  };
+  const matched = [];
+  const byTier = {};
+  for (const f of flows) {
+    if (!f || typeof f.stat_energy_from !== "string" || !(f.stat_energy_from in propOf)) continue;
+    matched.push(f.stat_energy_from);
+    const p = priceOf(f);
+    if (p !== null && byTier[propOf[f.stat_energy_from]] === undefined) byTier[propOf[f.stat_energy_from]] = p;
+  }
+  let prices = null;
+  if (tariff === "tempo") {
+    const tempo = {};
+    TEMPO_KEYS.forEach((k, i) => { if (byTier[i + 1] !== undefined) tempo[k] = byTier[i + 1]; });
+    if (Object.keys(tempo).length) prices = { tempo };
+  } else if (tariff === "hchp" || tariff === "hchp+") {
+    const o = {};
+    if (byTier[1] !== undefined) o.hc = byTier[1];
+    if (byTier[2] !== undefined) o.hp = byTier[2];
+    if (Object.keys(o).length) prices = o;
+  } else if (tariff === "base") {
+    const v = byTier[1] !== undefined ? byTier[1] : byTier[0];
+    if (v !== undefined) prices = { base: v };
+  }
+  return { prices, matched };
+}
+
+/** True when `prices` carries at least one usable (> 0) kWh price for the
+ *  detected tariff (tempo.* / hc+hp / base). Unknown tariff: any price key. */
+export function pricesCoverTariff(prices, tariff) {
+  if (!prices || typeof prices !== "object") return false;
+  const ok = (v) => Number.isFinite(Number(v)) && Number(v) > 0;
+  const tp = prices.tempo && typeof prices.tempo === "object" ? prices.tempo : {};
+  switch (tariff) {
+    case "tempo": return TEMPO_KEYS.some((k) => ok(tp[k]));
+    case "hchp": case "hchp+": return ok(prices.hc) || ok(prices.hp);
+    case "base": return ok(prices.base);
+    default: return ok(prices.base) || ok(prices.hc) || ok(prices.hp) || TEMPO_KEYS.some((k) => ok(tp[k]));
+  }
+}
+
+/** THE priority resolver (D1). Pure: every I/O result is passed in `sources`.
+ *  ctx  = { tariff, prefKVA, options, pricesValid }
+ *  sources = { energy: {prices, matched}|null, grid: {json, origin:'fetch'|'cache'|'bundled', fetched_at, stale}|null }
+ *  -> { prices, source:'user'|'energy'|'grid'|'bundled'|null, grid_meta, supplier_assumed, energy_match, reason } */
+export function resolvePrices(ctx, sources = {}) {
+  const { tariff, prefKVA, options = {}, pricesValid } = ctx;
+  const energy = sources.energy || { prices: null, matched: [] };
+  const energy_match = Array.isArray(energy.matched) && energy.matched.length > 0;
+  const base = { grid_meta: null, supplier_assumed: false, energy_match };
+  if (options.prices !== undefined && options.prices !== null) {
+    if (!pricesValid) return { ...base, prices: null, source: null, reason: "bad_prices" }; // warn.bad_prices promises "costs disabled"
+    // fix round 1: well-formed prices for ANOTHER tariff (e.g. hc/hp on a TEMPO
+    // meter) are not silently accepted as the winning source — costs disabled
+    // with a warning (warn.prices_tariff_mismatch), no fallback (user intent).
+    if (!pricesCoverTariff(options.prices, tariff)) return { ...base, prices: null, source: null, reason: "prices_mismatch" };
+    return { ...base, prices: options.prices, source: "user", reason: "user" };
+  }
+  if (energy.prices) return { ...base, prices: energy.prices, source: "energy", reason: "energy" };
+  const supplier = SUPPLIERS.has(options.supplier) ? options.supplier : "auto";
+  const tsrc = TARIFF_SOURCES.has(options.tariff_source) ? options.tariff_source : "auto";
+  if (tsrc === "off") return { ...base, prices: null, source: null, reason: "off" };
+  if (supplier === "other") return { ...base, prices: null, source: null, reason: "supplier_other" };
+  const optKey = GRID_OPTION_FOR[tariff];
+  if (!optKey) return { ...base, prices: null, source: null, reason: "no_grid_option" };
+  if (supplier === "auto" && tariff !== "tempo") return { ...base, prices: null, source: null, reason: "supplier_unknown" };
+  const grid = sources.grid;
+  if (!grid || !validateGrid(grid.json)) return { ...base, prices: null, source: null, reason: "no_grid" };
+  const gp = gridPrices(grid.json, optKey, prefKVA);
+  if (!gp) return { ...base, prices: null, source: null, reason: "grid_no_prices" };
+  return {
+    prices: gp.prices,
+    source: grid.origin === "bundled" ? "bundled" : "grid",
+    grid_meta: {
+      applicable_from: grid.json.applicable_from,
+      source_url: grid.json.source_url,
+      supplier_label: [grid.json.supplier, grid.json.offer].filter(Boolean).join(" "), // "EDF Tarif Bleu"
+      taxes_included: grid.json.taxes_included !== false,
+      option: optKey,
+      kva: gp.kva,
+      origin: grid.origin,
+      fetched_at: grid.fetched_at ?? null,
+      stale: !!grid.stale,
+    },
+    supplier_assumed: supplier === "auto",
+    energy_match,
+    reason: "grid",
+  };
+}
+
+/** Which grid gating would pass — used by the loader to skip the fetch entirely. */
+export function gridWanted(options = {}, tariff) {
+  const supplier = SUPPLIERS.has(options.supplier) ? options.supplier : "auto";
+  const tsrc = TARIFF_SOURCES.has(options.tariff_source) ? options.tariff_source : "auto";
+  if (tsrc === "off" || supplier === "other" || !GRID_OPTION_FOR[tariff]) return false;
+  return supplier === "edf_trv" || tariff === "tempo";
+}
+
+/* Loaders — I/O injected for tests; never throw; bounded by io.timeoutMs. */
+const pickNewest = (a, b) => (!a ? b : !b ? a : (String(b.json.applicable_from) > String(a.json.applicable_from) ? b : a));
+const tariffUrlOf = (options) =>
+  (typeof options.tariff_url === "string" && TARIFF_URL_RE.test(options.tariff_url) ? options.tariff_url : DEFAULT_TARIFF_URL);
+
+function readTariffCache(io, url) {
+  try {
+    const raw = io.storage ? io.storage.getItem(TARIFF_CACHE_KEY) : null;
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || c.url !== url || !validateGrid(c.json)) return null;
+    const age = io.now() - Number(c.fetched_at);
+    return { json: c.json, origin: "cache", fetched_at: c.fetched_at, stale: !(age >= 0 && age < TARIFF_CACHE_TTL_MS) };
+  } catch (err) { return null; } // localStorage may throw (privacy mode, quota, SecurityError)
+}
+function writeTariffCache(io, url, json) {
+  try { if (io.storage) io.storage.setItem(TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: io.now(), url, json })); } catch (err) { /* ignore */ }
+}
+/** Synchronous best-effort grid: newest of (cache any age, bundled). Null only if both are unusable. */
+function fallbackGrid(io, url) {
+  const bundled = validateGrid(io.bundled) ? { json: io.bundled, origin: "bundled", fetched_at: null, stale: false } : null;
+  return pickNewest(readTariffCache(io, url), bundled);
+}
+async function fetchGrid(io, url, timeoutMs) {
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = setTimeout(() => ctl && ctl.abort(), timeoutMs);
+  try {
+    const res = await io.fetch(url, { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+    if (!res || !res.ok) return null;
+    const json = await res.json();
+    if (!validateGrid(json)) return null;
+    writeTariffCache(io, url, json);
+    return { json, origin: "fetch", fetched_at: io.now(), stale: false };
+  } catch (err) { return null; } finally { clearTimeout(timer); }
+}
+/** Grid source per tariff_source: bundled | auto (fresh cache -> no fetch; else fetch, fallback newest of cache/bundled). */
+async function loadGrid(options, io, timeoutMs) {
+  const url = tariffUrlOf(options);
+  if (options.tariff_source === "bundled") return { json: io.bundled, origin: "bundled", fetched_at: null, stale: false };
+  const cached = readTariffCache(io, url);
+  if (cached && !cached.stale) return cached;
+  return (await fetchGrid(io, url, timeoutMs)) || fallbackGrid(io, url);
+}
+function defaultIo() {
+  let storage = null;
+  try { storage = typeof localStorage !== "undefined" ? localStorage : null; } catch (err) { storage = null; }
+  // `bundled` is injectable so the harness can pin a frozen grid (the live
+  // bundle is rewritten by the weekly tariff workflow).
+  return { fetch: typeof fetch === "function" ? fetch.bind(globalThis) : null, storage, now: Date.now, timeoutMs: PRICING_TIMEOUT_MS, bundled: BUNDLED_GRID };
+}
+
+/** Orchestrator — called ONCE by the dashboard strategy (result serialized
+ *  into every nested view config as discovery.pricing), or by getContext for
+ *  a standalone view. Shared deadline: never longer than io.timeoutMs. */
+export async function loadPricing(hass, discovery, options = {}, ioOverrides = {}) {
+  const io = { ...defaultIo(), ...ioOverrides };
+  const { pricesValid } = validateOptions(options, () => "");
+  const ctx = { tariff: discovery.tariff, prefKVA: discovery.prefVA ? discovery.prefVA / 1000 : NaN, options, pricesValid };
+  let timer;
+  const deadline = new Promise((res) => { timer = setTimeout(() => res(undefined), io.timeoutMs); });
+  try {
+    const energyP = Promise.race([
+      Promise.resolve()
+        .then(() => hass.callWS({ type: "energy/get_prefs" }))
+        .then((prefs) => energyPricesFromPrefs(prefs, discovery.map, discovery.tariff, hass.states)),
+      deadline,
+    ]).catch(() => null); // {code:'not_found'} when never configured -> null
+    // fix round 1: ANY user `prices` (valid or not) short-circuits the grid in
+    // resolvePrices, so never fetch it in that case (was: only when valid).
+    const userPrices = options.prices !== undefined && options.prices !== null;
+    const gridUseful = gridWanted(options, discovery.tariff) && !userPrices;
+    const wantGrid = gridUseful && !!io.fetch;
+    const gridP = wantGrid ? Promise.race([loadGrid(options, io, io.timeoutMs), deadline]).catch(() => null) : Promise.resolve(null);
+    let [energy, grid] = await Promise.all([energyP, gridP]);
+    if (gridUseful && !grid) grid = fallbackGrid(io, tariffUrlOf(options));
+    return resolvePrices(ctx, { energy, grid });
+  } catch (err) {
+    const userPrices = options.prices !== undefined && options.prices !== null;
+    return resolvePrices(ctx, { energy: null, grid: gridWanted(options, discovery.tariff) && !userPrices ? fallbackGrid(io, tariffUrlOf(options)) : null });
+  } finally { clearTimeout(timer); } // MUST clear: a pending 4 s timer keeps Node (harness) alive
+}
+
+/* ── v1.4 (D0a / D0-e1): watts from VA — non-active power estimate ─────────
+ * The TIC carries no cos φ and no instantaneous active power: SINSTS is VA
+ * (instantaneous), CCASN is the mean W over the LAST half-hour (slot bounds
+ * :00/:30, published by z2m up to ~10 min after the slot end). Measured on a
+ * real 3-day history, the non-active power N = √(S̄² − P²) is quasi constant
+ * (median 424 VAR, quartiles 419-441) whereas a fixed cos φ is 21 % off from
+ * 600 VA up. So: P̂ = √(max(0, S² − N²)) — converges to P ≈ S for big
+ * resistive loads, which is physically right.
+ *
+ * Per CCASN change: slot end = last :00/:30 boundary ≤ last_changed, S̄ =
+ * TIME-WEIGHTED mean of SINSTS (step function) over [end − 30 min, end[ —
+ * the initial value is the last SINSTS sample ≤ window start (no sample ⇒
+ * slot ignored). Kept when S̄ ≥ P > 0. N = median of the slot values; valid
+ * only with ≥ 6 slots AND (p75 − p25) / median ≤ 0.35, else N = 0 (W ≈ VA,
+ * shown "≈"). The cos φ MEASURED per slot = min(1, P / S̄) feeds the
+ * "Facteur de puissance" card (last slot + 3-day median).
+ */
+export const NONACTIVE_CACHE_KEY = "zlinky_one_nonactive_v1";
+const NONACTIVE_TTL_MS = 12 * 3600 * 1000; // valid estimate
+const NONACTIVE_TTL_INVALID_MS = 3600 * 1000; // not enough history yet: retry hourly
+const NONACTIVE_WINDOW_MS = 3 * 24 * 3600 * 1000;
+const NONACTIVE_MIN_SLOTS = 6;
+const NONACTIVE_MAX_IQR = 0.35;
+const SLOT_MS = 30 * 60 * 1000;
+/** A CCASN row is published AFTER the slot it describes (+5 s … +10 min seen
+ *  live). A clock a few seconds fast (NAS / HA vs meter) would land the row
+ *  just BEFORE the :00/:30 boundary and `floor` would bind it to the wrong
+ *  slot — so a row inside the last SLOT_SNAP_MS of a slot snaps forward.
+ *  Mirrored in COS_PHI_FN so graph and estimator agree. */
+const SLOT_SNAP_MS = 3 * 60 * 1000;
+const slotEndOf = (t) => {
+  const r = t % SLOT_MS;
+  return t - r + (r > SLOT_MS - SLOT_SNAP_MS ? SLOT_MS : 0);
+};
+
+/** Normalize history rows — WS compressed `{s, lu, lc?}` (epoch seconds; `lc`
+ *  only when last_changed ≠ last_updated) or REST `{state, last_changed,
+ *  last_updated}` (ISO) — to ascending `{t: ms, v: number | null}`. */
+export function historyRows(rows) {
+  const out = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || typeof r !== "object") continue;
+    const s = r.s !== undefined ? r.s : r.state;
+    const raw = r.lc !== undefined ? r.lc
+      : r.last_changed !== undefined ? r.last_changed
+      : r.lu !== undefined ? r.lu : r.last_updated;
+    const t = typeof raw === "number" ? raw * 1000 : Date.parse(raw);
+    if (!Number.isFinite(t)) continue;
+    const v = typeof s === "number" ? s : (typeof s === "string" && s.trim() !== "" ? Number(s) : NaN);
+    out.push({ t, v: Number.isFinite(v) ? v : null });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** Time-weighted mean of a step function (xs ascending ms, ys numeric) over
+ *  [start, end[. Initial value = last sample ≤ start; null when there is none. */
+export function timeWeightedMean(xs, ys, start, end) {
+  if (!(end > start)) return null;
+  let cur = null;
+  let i = 0;
+  for (; i < xs.length && xs[i] <= start; i++) cur = ys[i];
+  if (cur === null || !Number.isFinite(cur)) return null;
+  let acc = 0;
+  let t = start;
+  for (; i < xs.length && xs[i] < end; i++) {
+    acc += cur * (xs[i] - t);
+    t = xs[i];
+    cur = ys[i];
+  }
+  acc += cur * (end - t);
+  return acc / (end - start);
+}
+
+function percentile(sorted, q) {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+const round1 = (x) => Math.round(x * 10) / 10;
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** Pure estimator on raw history rows (SINSTS = VA, CCASN = W). Returns
+ *  `{n, valid, slots, last, cos_median, cos_p25, cos_p75, n_median, n_p25,
+ *  n_p75}` — `slots` chronological `{end (ISO), p, s_mean, n, cos}`.
+ *  A slot whose P exceeds S̄ (noise) is CLIPPED like in COS_PHI_FN — cos = 1,
+ *  n = 0, `clipped: true` — and kept in the cos statistics / last slot, but
+ *  left out of the N median (a fake 0 VAR would drag N down).
+ *  Note: the recorder only stores state CHANGES, so a half-hour whose CCASN
+ *  equals the previous one has no row and is simply absent — by design (the
+ *  medians do not care); the `changed` dedupe below is therefore only a
+ *  guard for duplicated rows, not something to "fix". */
+export function computeNonActiveFromHistory(sinstsRows, ccasnRows) {
+  const s = historyRows(sinstsRows).filter((r) => r.v !== null);
+  const xs = s.map((r) => r.t);
+  const ys = s.map((r) => r.v);
+  const bySlot = new Map();
+  let prev = null;
+  for (const r of historyRows(ccasnRows)) {
+    const changed = r.v !== prev;
+    prev = r.v;
+    if (!changed || r.v === null || !(r.v > 0)) continue;
+    const end = slotEndOf(r.t);
+    const sMean = timeWeightedMean(xs, ys, end - SLOT_MS, end);
+    if (sMean === null || !(sMean > 0)) continue;
+    const clipped = sMean < r.v;
+    bySlot.set(end, {
+      end: new Date(end).toISOString(),
+      p: r.v,
+      s_mean: round1(sMean),
+      n: clipped ? 0 : round1(Math.sqrt(sMean * sMean - r.v * r.v)),
+      cos: clipped ? 1 : round2(r.v / sMean),
+      ...(clipped ? { clipped: true } : {}),
+    });
+  }
+  const slots = [...bySlot.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  const ns = slots.filter((x) => !x.clipped).map((x) => x.n).sort((a, b) => a - b);
+  const cs = slots.map((x) => x.cos).sort((a, b) => a - b);
+  const nMed = percentile(ns, 0.5);
+  const nP25 = percentile(ns, 0.25);
+  const nP75 = percentile(ns, 0.75);
+  const valid = slots.length >= NONACTIVE_MIN_SLOTS && nMed > 0 && (nP75 - nP25) / nMed <= NONACTIVE_MAX_IQR;
+  return {
+    n: valid ? round1(nMed) : 0,
+    valid,
+    slots,
+    last: slots.length ? slots[slots.length - 1] : null,
+    cos_median: cs.length ? round2(percentile(cs, 0.5)) : null,
+    cos_p25: cs.length ? round2(percentile(cs, 0.25)) : null,
+    cos_p75: cs.length ? round2(percentile(cs, 0.75)) : null,
+    n_median: nMed === null ? null : round1(nMed),
+    n_p25: nP25 === null ? null : round1(nP25),
+    n_p75: nP75 === null ? null : round1(nP75),
+  };
+}
+
+/** What travels in the discovery blob (copied into EVERY nested view's
+ *  strategy config): cards only read n / source / valid / last / cos_*, so the
+ *  per-slot detail (~144 objects over 3 days) stays in the estimator result
+ *  and the localStorage cache — `slot_count` is enough for diagnostics. */
+export function compactNonActive(na) {
+  if (!na || typeof na !== "object") return na;
+  const { slots, ...rest } = na;
+  return { ...rest, slot_count: Array.isArray(slots) ? slots.length : 0 };
+}
+
+function defaultStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch (err) {
+    return null; // some contexts throw on the mere accessor
+  }
+}
+
+/** `non_active_var` parser shared by validateOptions and the estimator: a
+ *  finite number ≥ 0, or a string of plain decimal digits ("424", "424.5").
+ *  Anything else (true, null, "0x10", " 12 ", "") → null = invalid. */
+export function parseNonActiveVar(opt) {
+  if (typeof opt === "number") return Number.isFinite(opt) && opt >= 0 ? opt : null;
+  if (typeof opt === "string" && /^\d+(\.\d+)?$/.test(opt)) return Number(opt);
+  return null;
+}
+
+/** Resolve N for this install — `options.non_active_var` (number ⇒ fixed N,
+ *  0 ⇒ W ≈ VA forced), else the localStorage cache (key suffixed by
+ *  device_id — several meters ⇒ several N), else ONE history WS call over
+ *  the last 3 days (timeout 4 s, try/catch: never blocking, never throwing).
+ *  `source`: option | off | cache | history | error | none. */
+export async function estimateNonActivePower(hass, ctx, { now = Date.now(), storage, timeoutMs = 4000 } = {}) {
+  const d = ctx.discovery || {};
+  const options = ctx.options || {};
+  const base = { n: 0, source: "none", valid: false, slots: [], last: null,
+    cos_median: null, cos_p25: null, cos_p75: null, computed_at: null };
+  const opt = options.non_active_var;
+  if (opt !== undefined && opt !== "auto") {
+    const v = parseNonActiveVar(opt);
+    if (v !== null) return { ...base, n: v, valid: v > 0, source: v === 0 ? "off" : "option" };
+    // invalid value: validateOptions warns, fall through to auto
+  }
+  const sinsts = d.powerEntity;
+  const ccasn = d.map ? d.map.active_power : null;
+  if (!sinsts || !ccasn) return base;
+  const store = storage === undefined ? defaultStorage() : storage;
+  const key = `${NONACTIVE_CACHE_KEY}:${d.device_id || "default"}`;
+  try {
+    const raw = store ? store.getItem(key) : null;
+    if (raw) {
+      const c = JSON.parse(raw);
+      const ttl = c && c.valid ? NONACTIVE_TTL_MS : NONACTIVE_TTL_INVALID_MS;
+      if (c && Number.isFinite(c.n) && Number.isFinite(c.computed_at) && now >= c.computed_at && now - c.computed_at < ttl) {
+        return { ...base, ...c, slots: Array.isArray(c.slots) ? c.slots : [], source: "cache" };
+      }
+    }
+  } catch (err) {
+    // unreadable cache: recompute
+  }
+  let history;
+  let timer;
+  try {
+    history = await Promise.race([
+      hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(now - NONACTIVE_WINDOW_MS).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: [sinsts, ccasn],
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("history timeout")), timeoutMs); }),
+    ]);
+  } catch (err) {
+    return { ...base, source: "error" };
+  } finally {
+    clearTimeout(timer);
+  }
+  const res = computeNonActiveFromHistory(history ? history[sinsts] : null, history ? history[ccasn] : null);
+  const out = { ...base, ...res, computed_at: now, source: "history" };
+  try {
+    if (store) {
+      store.setItem(key, JSON.stringify({
+        n: out.n, valid: out.valid, computed_at: now, slots: out.slots, last: out.last,
+        cos_median: out.cos_median, cos_p25: out.cos_p25, cos_p75: out.cos_p75,
+        n_median: out.n_median, n_p25: out.n_p25, n_p75: out.n_p75,
+      }));
+    }
+  } catch (err) {
+    // quota / private mode: ignore
+  }
+  return out;
+}
+
+/** N as used by the cards (0 ⇒ W ≈ VA). */
+const nonActiveOf = (ctx) => {
+  const na = ctx.discovery.nonActive;
+  return na && Number.isFinite(na.n) && na.n > 0 ? na.n : 0;
+};
+
+export const KNOWN_OPTIONS = new Set([
   "type", "device_id", "entities", "language", "tariff", "phases",
   "use_mini_graph", "use_plotly", "use_mushroom", "use_card_mod", "gauge_max", "tempo_entity", "prices",
   "rte_tempo_prefix", "views", "title", "use_sections", "dep_wait_ms",
+  "non_active_var", "active_power_entity",
+  "supplier", "tariff_url", "tariff_source",
   // internal plumbing keys on nested view-strategy configs:
   "discovery", "deps", "options",
 ]);
@@ -1197,6 +1950,26 @@ export function validateOptions(options, t) {
       if (!(typeof eid === "string" && ENTITY_ID_RE.test(eid))) invalid.push(`\`entities.${prop}\``);
     }
   }
+  // v1.4: non_active_var = auto | number >= 0 (0 forces W ≈ VA) — a plain
+  // number or a plain decimal string only (no booleans, hex, null…)
+  if (options.non_active_var !== undefined && options.non_active_var !== "auto" &&
+      parseNonActiveVar(options.non_active_var) === null) {
+    invalid.push("`non_active_var`");
+  }
+  // v1.4: active_power_entity must be entity-id shaped (interpolated into Jinja quotes)
+  if (options.active_power_entity !== undefined &&
+      !(typeof options.active_power_entity === "string" && ENTITY_ID_RE.test(options.active_power_entity))) {
+    invalid.push("`active_power_entity`");
+  }
+  // v1.4: tariff sourcing — invalid values fall back to auto / auto / DEFAULT_TARIFF_URL.
+  // tariff_url is never interpolated into Jinja; the grid's source_url IS
+  // rendered as a link, hence TARIFF_URL_RE (no quotes, spaces, <>).
+  if (options.supplier !== undefined && !SUPPLIERS.has(options.supplier)) invalid.push("`supplier`");
+  if (options.tariff_source !== undefined && !TARIFF_SOURCES.has(options.tariff_source)) invalid.push("`tariff_source`");
+  if (options.tariff_url !== undefined &&
+      !(typeof options.tariff_url === "string" && TARIFF_URL_RE.test(options.tariff_url))) {
+    invalid.push("`tariff_url`");
+  }
   if (invalid.length) warnings.push(t("warn.bad_option", { list: invalid.join(", ") }));
 
   const bad = [];
@@ -1207,6 +1980,9 @@ export function validateOptions(options, t) {
         for (const [tk, tv] of Object.entries(v)) if (!Number.isFinite(Number(tv))) bad.push(`tempo.${tk}`);
       } else if (!Number.isFinite(Number(v))) bad.push(k);
     }
+    // fix round 1: `prices: {}` (or subscription only) is not a price list —
+    // it would win the resolution and price nothing.
+    if (!bad.length && !pricesCoverTariff(p, "unknown")) bad.push("prices");
   } else if (p !== undefined && p !== null) {
     bad.push("prices");
   }
@@ -1225,9 +2001,19 @@ async function getContext(config, hass) {
   let deps = config.deps ?? (discovery ? discovery.deps : undefined);
   if (!discovery) discovery = await discover(hass, options);
   if (!deps) deps = await detectDeps(options);
+  // v1.4: N estimate travels with the discovery blob (computed once by the
+  // dashboard strategy); a standalone view computes it itself.
+  if (discovery.found && !discovery.nonActive) {
+    discovery.nonActive = compactNonActive(await estimateNonActivePower(hass, { discovery, options }));
+  }
+  // v1.4: resolved prices travel the same way (computed once by the dashboard
+  // strategy, small enough to embed in every nested view config).
+  if (!discovery.pricing) {
+    discovery.pricing = discovery.found ? await loadPricing(hass, discovery, options) : EMPTY_PRICING;
+  }
   const lang = options.language === "en" ? "en" : "fr";
   const t = makeT(lang);
-  return { options, discovery, deps, hass, t };
+  return { options, discovery, deps, hass, t, lang, pricing: discovery.pricing };
 }
 
 /* ── v1.3 layout: sections by default ─────────────────────────────────────
@@ -1750,53 +2536,84 @@ function tempoCycleCard(ctx) {
  *  currently-billed period highlighted (bold + ⚡). Current-period source:
  *  RTE Tempo (color + HC/HP binary) when present, LTARF otherwise.
  */
-function pricesTableCard(ctx) {
-  const { discovery: d, options, t } = ctx;
-  const p = options.prices;
-  if (!p || typeof p !== "object") return null;
-  const { pricesValid } = validateOptions(options, t);
-  if (!pricesValid) return null;
+/* ── v1.4 (D1/D2) price presentation helpers ─────────────────────────── */
+const fmtNum = (n, lang, digits) => {
+  const s = Number(n).toFixed(digits);
+  return lang === "fr" ? s.replace(".", ",") : s;
+};
+const fmtDate = (iso, lang) =>
+  (lang === "fr" && /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? String(iso).split("-").reverse().join("/") : String(iso));
+
+/** Flat [{key, label, price}] rows of the resolved prices for the detected
+ *  tariff (tempo keys, hc/hp, base). Only finite, positive prices survive. */
+function priceRows(ctx) {
+  const { discovery: d, t } = ctx;
+  const p = ctx.pricing && ctx.pricing.prices;
+  if (!p || typeof p !== "object") return [];
+  const ok = (v) => Number.isFinite(Number(v)) && Number(v) > 0;
+  if (d.tariff === "tempo") {
+    const tp = p.tempo || {};
+    return TEMPO_KEYS.filter((k) => ok(tp[k])).map((k) => ({ key: k, label: t(`tempo.${k}`), price: Number(tp[k]) }));
+  }
+  if (d.tariff === "hchp" || d.tariff === "hchp+") {
+    return [
+      { key: "hc", label: t("tariff.hc"), price: Number(p.hc) },
+      { key: "hp", label: t("tariff.hp"), price: Number(p.hp) },
+    ].filter((r) => ok(r.price));
+  }
+  return ok(p.base) ? [{ key: "base", label: t("tariff.base"), price: Number(p.base) }] : [];
+}
+
+/** Current-period Jinja: { setup, condFor(key) } — RTE (tempo) > LTARF > NTARF > null.
+ *  Shared by the subscription card, the price chips and the Details table. */
+function currentPeriodJinja(ctx) {
+  const { discovery: d } = ctx;
   const m = d.map;
   const rte = d.rte && d.rte.present ? d.rte.entities : null;
-
-  let setup = "";
-  let condFor = null; // key -> Jinja boolean expression (null = never highlighted)
-  let rows = [];
-  if (d.tariff === "tempo") {
-    if (rte && rte.couleur && rte.hc) {
-      setup = `{% set c = states('${rte.couleur}') | lower %}{% set hc = is_state('${rte.hc}', 'on') %}`;
-      condFor = (k) => {
-        const [half, color] = k.split("_");
-        return `c == '${color}' and ${half === "hc" ? "hc" : "not hc"}`;
-      };
-    } else if (m.current_price) {
-      setup = `{% set l = states('${m.current_price}') | upper %}{% set lhc = 'HC' in l or 'CREUSE' in l %}`;
-      condFor = (k) => {
-        const [half, color] = k.split("_");
-        return `'${color.toUpperCase()}' in l and ${half === "hc" ? "lhc" : "not lhc"}`;
-      };
-    }
-    const tp = p.tempo || {};
-    rows = ["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"]
-      .filter((k) => Number.isFinite(Number(tp[k])))
-      .map((k) => ({ label: t(`tempo.${k}`), price: Number(tp[k]), cond: condFor ? condFor(k) : null }));
-  } else if (d.tariff === "hchp" || d.tariff === "hchp+") {
-    if (m.current_price) {
-      setup = `{% set l = states('${m.current_price}') | upper %}{% set lhc = 'HC' in l or 'CREUSE' in l %}`;
-    }
-    rows = [
-      { label: t("tariff.hc"), price: Number(p.hc), cond: m.current_price ? "lhc" : null },
-      { label: t("tariff.hp"), price: Number(p.hp), cond: m.current_price ? "not lhc" : null },
-    ].filter((r) => Number.isFinite(r.price));
-  } else {
-    rows = Number.isFinite(Number(p.base))
-      ? [{ label: t("tariff.base"), price: Number(p.base), cond: "true" }]
-      : [];
+  // fix round 1: an unknown / unavailable period source highlights NOTHING
+  // (`hcok` / `lok` guards) — before, HP was shown as current by default.
+  if (d.tariff === "tempo" && rte && rte.couleur && rte.hc) {
+    return {
+      setup: `{% set c = states('${rte.couleur}') | lower %}{% set hc = is_state('${rte.hc}', 'on') %}{% set hcok = states('${rte.hc}') in ['on', 'off'] %}`,
+      condFor: (k) => { const [h, c] = k.split("_"); return `c == '${c}' and hcok and ${h === "hc" ? "hc" : "not hc"}`; },
+    };
   }
+  if (m.current_price) {
+    const setup = `{% set l = states('${m.current_price}') | upper %}{% set lok = l not in ['UNKNOWN', 'UNAVAILABLE', ''] %}{% set lhc = 'HC' in l or 'CREUSE' in l %}`;
+    if (d.tariff === "tempo") {
+      return { setup, condFor: (k) => { const [h, c] = k.split("_"); return `'${c.toUpperCase()}' in l and ${h === "hc" ? "lhc" : "not lhc"}`; } };
+    }
+    if (d.tariff === "hchp" || d.tariff === "hchp+") return { setup, condFor: (k) => (k === "hc" ? "lhc" : "lok and not lhc") };
+    return { setup: "", condFor: () => "true" };
+  }
+  if (m.current_index_tarif && d.tariff !== "base") {
+    const idx = d.tariff === "tempo" ? TEMPO_KEYS : ["hc", "hp"];
+    return { setup: `{% set n = states('${m.current_index_tarif}') | int(0) %}`, condFor: (k) => `n == ${idx.indexOf(k) + 1}` };
+  }
+  return d.tariff === "base" ? { setup: "", condFor: () => "true" } : { setup: "", condFor: null };
+}
+
+/** Entity a price template should re-render on: LTARF, else RTE colour, else PREF. */
+function priceTemplateEntity(ctx) {
+  const d = ctx.discovery;
+  const m = d.map;
+  const rte = d.rte && d.rte.present ? d.rte.entities : null;
+  return m.current_price || (d.tariff === "tempo" && rte && rte.couleur) || m.available_power || null;
+}
+
+/** Details « Mes tarifs »: table of resolved prices with the current period
+ *  highlighted, subscription below the table, then source and supplier lines. */
+function pricesTableCard(ctx) {
+  const { discovery: d, t, lang, pricing, hass } = ctx;
+  const p = pricing && pricing.prices;
+  if (!p) return null;
+  const m = d.map;
+  const { setup, condFor } = currentPeriodJinja(ctx);
+  const rows = priceRows(ctx).map((r) => ({ ...r, cond: condFor ? condFor(r.key) : null }));
   if (!rows.length) return null;
 
   const lines = [];
-  if (setup) lines.push(setup);
+  if (setup && condFor) lines.push(setup);
   lines.push(`| ${t("price.period")} | ${t("price.kwh")} |`, `|---|---|`);
   for (const r of rows) {
     const cell =
@@ -1805,13 +2622,168 @@ function pricesTableCard(ctx) {
         : r.cond
           ? `{% if ${r.cond} %}**⚡ ${r.label} — ${t("price.current")}**{% else %}${r.label}{% endif %}`
           : r.label;
-    lines.push(`| ${cell} | ${r.price} |`);
+    lines.push(`| ${cell} | ${fmtNum(r.price, lang, 4)} |`);
   }
   // Below the table, not as a row: the value column is headed €/kWh and the
   // subscription is €/month — a table row would sit under the wrong unit.
   const sub = Number(p.subscription_monthly);
-  if (Number.isFinite(sub) && sub > 0) lines.push("", `${t("price.subscription")} : **${sub}**`);
+  if (Number.isFinite(sub) && sub > 0) lines.push("", `${t("price.subscription")} : **${fmtNum(sub, lang, 2)}**`);
+  // v1.4: provenance (grid date + PDF link / Energy dashboard / `prices`).
+  const gm = pricing.grid_meta;
+  if ((pricing.source === "grid" || pricing.source === "bundled") && gm) {
+    lines.push("", t(pricing.source === "grid" ? "price.src_grid" : "price.src_bundled",
+      { date: fmtDate(gm.applicable_from, lang), url: gm.source_url }));
+  } else if (pricing.source === "energy") lines.push("", t("price.src_energy"));
+  else if (pricing.source === "user") lines.push("", t("price.src_user"));
+  if (pricing.supplier_assumed) {
+    const ngtf = stateOf(hass, m.current_tarif);
+    lines.push("", t("price.supplier_unknown", { ngtf: ngtf && ngtf !== "unknown" && ngtf !== "unavailable" ? ngtf : "?" }));
+  }
   return { type: "markdown", title: `💶 ${t("group.prices")}`, content: lines.join("\n") };
+}
+
+/** Overview « Mon abonnement » (v1.4 D2a): supplier · option · kVA, monthly
+ *  and yearly subscription, current-period kWh price (Jinja), source line and
+ *  the « supplier presumed » notice. Mushroom template card, markdown fallback. */
+function subscriptionCard(ctx) {
+  const { discovery: d, deps, t, lang, pricing } = ctx;
+  const p = pricing && pricing.prices;
+  if (!p) return null;
+  const gm = pricing.grid_meta;
+  const fromGrid = (pricing.source === "grid" || pricing.source === "bundled") && gm;
+  const hasOptionLabel = !!GRID_OPTION_FOR[d.tariff] || d.tariff === "hchp+";
+  const optionLabel = t(hasOptionLabel ? `sub.option_${d.tariff}` : "sub.option_unknown");
+  const kva = fromGrid ? (gm.kva ? `${gm.kva} kVA` : null)
+    : (d.prefVA ? `${Math.round(d.prefVA / 1000)} kVA` : null);
+  const title = fromGrid
+    ? [gm.supplier_label, optionLabel, kva].filter(Boolean).join(" · ")
+    : [t(pricing.source === "energy" ? "sub.title_energy" : "sub.title_user"), optionLabel, kva].filter(Boolean).join(" · ");
+
+  const lines = [];
+  const sub = Number(p.subscription_monthly);
+  if (Number.isFinite(sub) && sub > 0) {
+    const vals = { m: fmtNum(sub, lang, 2), y: fmtNum(sub * 12, lang, 2) };
+    lines.push(t(fromGrid && gm.taxes_included ? "sub.monthly" : "sub.monthly_plain", vals));
+  }
+  const rows = priceRows(ctx);
+  const { setup, condFor } = currentPeriodJinja(ctx);
+  const priceText = (r) => `${r.label} → ${fmtNum(r.price, lang, 4)} ${t("sub.per_kwh")}`;
+  if (rows.length === 1 && rows[0].key === "base") {
+    lines.push(`${t("sub.now")} ${priceText(rows[0])}`);
+  } else if (condFor && rows.length) {
+    const branches = rows.map((r, i) => `{% ${i ? "elif" : "if"} ${condFor(r.key)} %}${priceText(r)}`).join("");
+    lines.push(`${setup}${t("sub.now")} ${branches}{% else %}—{% endif %}`);
+  }
+  let srcLine = "";
+  let srcMd = "";
+  if (fromGrid) {
+    const date = fmtDate(gm.applicable_from, lang);
+    srcLine = t(pricing.source === "grid" ? "sub.src_grid" : "sub.src_bundled", { date });
+    // markdown variant: turn « source EDF » into a link to the PDF grid
+    srcMd = pricing.source === "grid"
+      ? srcLine.replace(/source EDF|EDF grid/, (w) => `[${w}](${gm.source_url})`)
+      : `[${srcLine}](${gm.source_url})`;
+  } else {
+    srcLine = t(pricing.source === "energy" ? "sub.src_energy" : "sub.src_user");
+    srcMd = srcLine;
+  }
+  lines.push(srcLine);
+  if (pricing.supplier_assumed) lines.push(t("sub.assumed"));
+
+  if (deps.mushroom) {
+    const card = {
+      type: "custom:mushroom-template-card",
+      primary: title,
+      secondary: lines.join("\n"),
+      multiline_secondary: true,
+      icon: "mdi:file-sign",
+      icon_color: "blue",
+    };
+    const eid = priceTemplateEntity(ctx);
+    if (eid) card.entity = eid;
+    if (pricing.supplier_assumed) {
+      card.badge_icon = "mdi:help-circle-outline";
+      card.badge_color = "amber";
+    }
+    card.tap_action = fromGrid
+      ? { action: "url", url_path: gm.source_url }
+      : pricing.source === "energy"
+        ? { action: "navigate", navigation_path: "/energy" }
+        : { action: "none" };
+    return card;
+  }
+  const md = [`**${title}**`];
+  // markdown: the same lines, the source and the notice in italics
+  const body = lines.slice(0, lines.length - (pricing.supplier_assumed ? 2 : 1));
+  md.push(...body, `*${srcMd}*`);
+  if (pricing.supplier_assumed) md.push(`*${t("sub.assumed")}*`);
+  return { type: "markdown", title: `💶 ${t("card.subscription")}`, content: md.join("\n\n") };
+}
+function subscriptionCaption(ctx) {
+  const src = ctx.pricing && ctx.pricing.source;
+  if (!src) return "";
+  return ctx.t(src === "energy" ? "expl.subscription_energy" : src === "user" ? "expl.subscription_user" : "expl.subscription_grid");
+}
+
+/** Overview invitation when nothing could be priced for a reason the user can
+ *  fix (supplier unknown on BASE / HC-HP, no public grid, `supplier: other`,
+ *  `tariff_source: off`, PREF missing on a per-kVA grid). Only `bad_prices`
+ *  (already a warning card) and `none` stay silent. */
+const INVITE_KEY_FOR_REASON = {
+  supplier_unknown: "invite.trv",
+  no_grid_option: "invite.generic",
+  supplier_other: "invite.generic",
+  off: "invite.generic",
+  no_grid: "invite.generic",
+  grid_no_prices: "invite.no_pref",
+};
+function invitationCard(ctx) {
+  const { t, pricing, discovery: d } = ctx;
+  if (!pricing || pricing.source !== null) return null;
+  if (pricing.reason === "prices_mismatch") return markdownWarning(t, t("warn.prices_tariff_mismatch", { tariff: d.tariff }));
+  const key = INVITE_KEY_FOR_REASON[pricing.reason];
+  if (!key) return null;
+  return { type: "markdown", title: t("invite.title"), content: t(key) };
+}
+
+/** Energy view « Prix du kWh » chips (v1.4 D2b): one chip per period, the
+ *  current one prefixed with ⚡. Mushroom chips card, markdown fallback. */
+const PRICE_CHIP_COLOR = {
+  hc_bleu: "blue", hp_bleu: "blue", hc_blanc: "grey", hp_blanc: "grey", hc_rouge: "red", hp_rouge: "red",
+  hc: "teal", hp: "amber", base: "blue",
+};
+function priceChipsCard(ctx) {
+  const { deps, t, lang } = ctx;
+  const rows = priceRows(ctx);
+  if (!rows.length) return null;
+  const { setup, condFor } = currentPeriodJinja(ctx);
+  const label = (r) => `${r.label} ${fmtNum(r.price, lang, 4)} €`;
+  const cond = (r) => (condFor ? condFor(r.key) : null);
+  if (deps.mushroom) {
+    const eid = priceTemplateEntity(ctx);
+    return {
+      type: "custom:mushroom-chips-card",
+      alignment: "start",
+      chips: rows.map((r) => {
+        const c = cond(r);
+        const chip = {
+          type: "template",
+          content: c === "true" ? `⚡ ${label(r)}` : c ? `${setup}{{ '⚡ ' if (${c}) else '' }}${label(r)}` : label(r),
+          icon: "mdi:circle",
+          icon_color: PRICE_CHIP_COLOR[r.key] || "blue",
+          tap_action: { action: "more-info" },
+        };
+        if (eid) chip.entity = eid;
+        return chip;
+      }),
+    };
+  }
+  const parts = rows.map((r) => {
+    const c = cond(r);
+    if (c === "true") return `**⚡ ${label(r)}**`;
+    return c ? `{% if ${c} %}**⚡ ${label(r)}**{% else %}${label(r)}{% endif %}` : label(r);
+  });
+  return { type: "markdown", title: `💶 ${t("card.kwh_prices")}`, content: `${condFor ? setup : ""}${parts.join(" · ")}` };
 }
 
 /** Details "Records" (mono): SMAXSN / SMAXSN-1 with their share of the
@@ -1823,9 +2795,10 @@ function recordsPedagogicCard(ctx) {
   const m = d.map;
   if (!m.active_power_max && !m.drawn_v_a_max_n1) return null;
   const lines = [];
+  const n = nonActiveOf(ctx);
   if (m.available_power) lines.push(`{% set pref = states('${m.available_power}') | float(0) * 1000 %}`);
   const rec = (eid, label) =>
-    `**${label}** : {{ states('${eid}') | int(0) }} VA` +
+    `**${label}** : ${wattsVaLabelJinja(eid, n)}` +
     (m.available_power
       ? `{% if pref > 0 %} — {{ (100 * states('${eid}') | float(0) / pref) | round }} % ${t("records.of_pref")}{% endif %}`
       : "");
@@ -1978,6 +2951,102 @@ function powerMax(ctx) {
   return Number.isFinite(userMax) && userMax > 0 ? userMax : thresholds(ctx.discovery.prefVA).max;
 }
 
+/* ── v1.4 (D0b): watts everywhere a VA instant value used to be shown ──────
+ * Jinja: `([ (s|float)**2 - N**2, 0 ] | max) | sqrt | round` — `max` is
+ * applied to a LIST (never `x | max(0)`), `sqrt` is an HA filter, `round`
+ * with precision 0 yields an int in HA. `is_number` guards unavailable /
+ * unknown (renders "—"). N = 0 ⇒ W ≈ VA (the formula degenerates to |s|).
+ * With an `active_power_entity` (user template sensor / auto-detected) the
+ * watts are read from it and labelled "measured" instead of "≈".
+ */
+const JINJA_DASH = "—";
+
+/** `{{ ≈ W }}` expression for a VA entity (no unit, no prefix). */
+const wattsExprJinja = (sEid, n) =>
+  n > 0
+    ? `{% set s = states('${sEid}') %}{{ (([ (s | float)**2 - ${n}**2, 0 ] | max) | sqrt | round) if is_number(s) else '${JINJA_DASH}' }}`
+    : `{% set s = states('${sEid}') %}{{ (s | float | round) if is_number(s) else '${JINJA_DASH}' }}`;
+
+/** "≈ NNN W" for a VA entity — prefix and unit INSIDE the conditional, so an
+ *  unavailable / unknown sensor renders a bare "—" (never "≈ — W"). */
+const wattsLabelJinja = (sEid, n) =>
+  n > 0
+    ? `{% set s = states('${sEid}') %}{{ ('≈ ' ~ (([ (s | float)**2 - ${n}**2, 0 ] | max) | sqrt | round) ~ ' W') if is_number(s) else '${JINJA_DASH}' }}`
+    : `{% set s = states('${sEid}') %}{{ ('≈ ' ~ (s | float | round) ~ ' W') if is_number(s) else '${JINJA_DASH}' }}`;
+
+/** "≈ NNN W (NNN VA)" for a VA entity, a single "—" when unavailable. */
+const wattsVaLabelJinja = (sEid, n) => {
+  const w = n > 0 ? `(([ (v | float)**2 - ${n}**2, 0 ] | max) | sqrt | round)` : `(v | float | round)`;
+  return `{% set v = states('${sEid}') %}{{ ('≈ ' ~ ${w} ~ ' W (' ~ (v | int) ~ ' VA)') if is_number(v) else '${JINJA_DASH}' }}`;
+};
+
+/** Primary text of a live power card: "≈ NNN W" (model) or "NNN W" (sensor);
+ *  both render "—" when the source entity is unavailable / unknown. */
+function wattsPrimaryJinja(ctx, sEid) {
+  const pe = ctx.discovery.activePowerEntity;
+  if (pe) return `{% set p = states('${pe}') %}{{ ((p | int) ~ ' W') if is_number(p) else '${JINJA_DASH}' }}`;
+  return wattsLabelJinja(sEid, nonActiveOf(ctx));
+}
+
+/** Total line of the tri phase card: "≈ NNN W (NNN VA)" (model) or
+ *  "NNN W (NNN VA)" (sensor), "—" when any source is unavailable. */
+function totalWattsVaJinja(ctx, sEid) {
+  const pe = ctx.discovery.activePowerEntity;
+  if (!pe) return wattsVaLabelJinja(sEid, nonActiveOf(ctx));
+  return `{% set p = states('${pe}') %}{% set v = states('${sEid}') %}` +
+    `{{ ((p | int) ~ ' W (' ~ (v | int) ~ ' VA)') if is_number(p) and is_number(v) else '${JINJA_DASH}' }}`;
+}
+
+/** Per-phase watts in tri: P̂ᵢ = Sᵢ × (P̂_total / S_total) — proportional
+ *  split, the model is only calibrated on the total (documented as such).
+ *  Renders "≈ NNN W (NNN VA)" or "—" when the phase / total (/ W sensor)
+ *  entity is unavailable or unknown — same guard as the total line. */
+function phaseWattsExprJinja(ctx, phaseEid, totalEid) {
+  const n = nonActiveOf(ctx);
+  const pe = ctx.discovery.activePowerEntity;
+  const pTotal = pe
+    ? `(p | float)`
+    : `(([ (st | float)**2 - ${n}**2, 0 ] | max) | sqrt)`;
+  const setP = pe ? `{% set p = states('${pe}') %}` : "";
+  const okP = pe ? " and is_number(p)" : "";
+  return `{% set st = states('${totalEid}') %}{% set si = states('${phaseEid}') %}${setP}` +
+    `{% set ok = is_number(st) and is_number(si)${okP} and (st | float(0)) > 0 %}` +
+    `{{ ('≈ ' ~ (((si | float) * ${pTotal} / (st | float)) | round) ~ ' W (' ~ (si | int) ~ ' VA)') if ok else '${JINJA_DASH}' }}`;
+}
+
+/** Decimal separator of a Jinja float: French readers get "0,83" (matches the
+ *  fmtDec secondary), English keeps "0.83". */
+const decJinja = (ctx) => (ctx.lang === "en" ? "" : " | replace('.', ',')");
+
+/** cos φ live: estimated √(max(0, 1 − (N/S)²)) shown "≈", "—" when S ≤ N
+ *  (model says P̂ = 0); measured P_entity / S (min 1, S > 0) with a sensor —
+ *  "—" (never 0.0) when either sensor is unavailable / unknown. */
+function cosPhiExprJinja(ctx, sEid) {
+  const pe = ctx.discovery.activePowerEntity;
+  const dec = decJinja(ctx);
+  if (pe) {
+    return `{% set s = states('${sEid}') %}{% set p = states('${pe}') %}` +
+      `{{ (([(p | float) / (s | float), 1] | min) | round(2)${dec}) if is_number(s) and is_number(p) and (s | float(0)) > 0 else '${JINJA_DASH}' }}`;
+  }
+  const n = nonActiveOf(ctx);
+  return `{% set s = states('${sEid}') | float(0) %}` +
+    `{{ '≈ ' ~ (((([1 - (${n} / s)**2, 0] | max) | sqrt) | round(2))${dec}) if s > ${n} else '${JINJA_DASH}' }}`;
+}
+
+/** The single watts explanation (fr/en) with the real N injected — one
+ *  sentence about the model, one about the gauge (VA vs contract). */
+function wattsExplanation(ctx) {
+  const { discovery: d, t } = ctx;
+  const na = d.nonActive || {};
+  let s;
+  if (d.activePowerEntity) s = t("expl.watts_entity", { entity: `\`${d.activePowerEntity}\`` });
+  else if (na.source === "off") s = t("expl.watts_off");
+  else if (na.source === "option") s = t("expl.watts_option", { n: Math.round(na.n) });
+  else if (na.n > 0) s = t("expl.watts_model", { n: Math.round(na.n) });
+  else s = t("expl.watts_nohistory");
+  return `${s} ${t("expl.gauge_pct")}`;
+}
+
 /** Sparkline: mini-graph-card if available, built-in `sensor` card otherwise
  *  (single series) or `history-graph` (multi series).
  */
@@ -1997,6 +3066,7 @@ function sparklineCard(ctx, { name, icon, series, unit, hours = 24, extra = {} }
         return o;
       }),
       hours_to_show: hours,
+      line_width: 2, // thin stroke everywhere (mini-graph default 5 is heavy); `extra` may override
       ...extra,
     };
     if (unit !== undefined) card.unit = unit;
@@ -2016,7 +3086,12 @@ function sparklineCard(ctx, { name, icon, series, unit, hours = 24, extra = {} }
 /** Overview hero gauge — built-in, zero deps. v1.3 (B2): ALWAYS emitted in
  *  the "Ma puissance" hero (the mushroom big number is a complement, not a
  *  replacement); needle, min 0, max = gauge_max || PREF || 9000, severity
- *  green 0 / yellow 60 % / red 85 %. */
+ *  green 0 / yellow 60 % / red 85 %.
+ *  v1.4 (D0b): the gauge deliberately STAYS on the VA entity calibrated on
+ *  the contract — that is what the breaker sees. The brief asked for a "%"
+ *  label, but the built-in gauge card cannot evaluate a Jinja value and
+ *  labelling raw VA as "%" would lie; the % of PREF is carried by the big
+ *  number's secondary line and by the watts caption (expl.gauge_pct). */
 function gaugeCard(ctx, { half = false } = {}) {
   const power = ctx.discovery.powerEntity;
   if (!power) return null;
@@ -2056,21 +3131,25 @@ function bigNumberPowerCard(ctx) {
   if (!power) return null;
   const th = thresholds(powerMax(ctx));
   const pref = d.prefVA;
+  // v1.4 (D0b): primary = watts (≈ model or sensor), secondary = VA + share of
+  // the contract ("577 VA · 10 % de 6 kVA · marge …"). Thresholds / pulse stay
+  // on the VA entity (that is what the breaker sees).
   const secondary = pref
     ? `{% set p = states('${power}') | float(0) %}{% set pct = (100 * p / ${pref}) | round %}` +
+      `{{ p | int }} VA · ` +
       `{% if p <= ${pref} %}` +
       t("power.share", { pct: "{{ pct }}", kva: pref / 1000, margin: `{{ (${pref} - p) | int }}` }) +
       `{% else %}` +
       t("power.over", { pct: "{{ pct }}", over: `{{ (p - ${pref}) | int }}` }) +
       `{% endif %}`
-    : t("power.no_pref");
+    : `{{ states('${power}') | int(0) }} VA · ${t("power.no_pref")}`;
   const colorJinja =
     `{% set p = states('${power}') | float(0) %}` +
     `{{ 'red' if p >= ${th.crit} else 'amber' if p >= ${th.warn} else 'green' }}`;
   const card = {
     type: "custom:mushroom-template-card",
-    entity: power,
-    primary: `{{ states('${power}') | int(0) }} VA`,
+    entity: d.activePowerEntity || power,
+    primary: wattsPrimaryJinja(ctx, power),
     secondary,
     multiline_secondary: true,
     icon: "mdi:flash",
@@ -2121,11 +3200,11 @@ function heroPowerGraphCard(ctx) {
     unit: "VA",
     hours: 24,
     extra: {
-      points_per_hour: 6,
+      points_per_hour: 3, // 72 points over 24 h: hover points stay readable (6/h looked like a blob)
       aggregate_func: "max",
       lower_bound: 0,
       min_bound_range: Math.round(0.25 * max),
-      line_width: 3,
+      line_width: 2,
       height: 160,
       align_state: "center",
       align_icon: "left",
@@ -2177,7 +3256,7 @@ function consoLiveCard(ctx) {
       points_per_hour: 4,
       aggregate_func: "avg",
       smoothing: true,
-      line_width: 3,
+      line_width: 2,
       height: 180,
       hour24: true,
       decimals: 0,
@@ -2187,6 +3266,257 @@ function consoLiveCard(ctx) {
       grid_options: { columns: "full" },
     },
   });
+}
+
+/* ── v1.4 (D0-e2/e3, D0c): cos φ card, W graphs, template-sensor helper ── */
+
+const fmtDec = (ctx, v, digits = 2) =>
+  v === null || v === undefined || !Number.isFinite(v) ? JINJA_DASH
+    : v.toFixed(digits).replace(".", ctx.lang === "en" ? "." : ",");
+
+/** "14 h 30" (fr) / "14:30" (en) in the BROWSER's local time (generation time). */
+function fmtSlotTime(ctx, iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return ctx.lang === "en" ? `${hh}:${mm}` : `${hh} h ${mm}`;
+}
+
+/** Static secondary of the cos φ card, computed at generation from the
+ *  history estimate: last measured half-hour + 3-day median. */
+function cosPhiSecondary(ctx) {
+  const { t } = ctx;
+  const na = ctx.discovery.nonActive || {};
+  if (na.last) {
+    return t("cos.secondary", {
+      cos: fmtDec(ctx, na.last.cos),
+      time: fmtSlotTime(ctx, na.last.end),
+      p: Math.round(na.last.p),
+      s: Math.round(na.last.s_mean),
+      median: fmtDec(ctx, na.cos_median),
+    });
+  }
+  // fix round 1: with a manual N the history is never fetched — say so
+  // instead of suggesting a measurement is pending.
+  if (na.source === "option") return t("cos.secondary_manual", { n: Math.round(na.n) });
+  return t("cos.secondary_none");
+}
+
+/** "Facteur de puissance" (e2) — half width in "Ma puissance". Primary =
+ *  live cos φ (≈ model, or measured with an active_power_entity), secondary
+ *  = static last-slot / median sentence. NOT emitted when N = 0 and no
+ *  active_power_entity: a "1.00" would be a lie. */
+function cosPhiCard(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  const power = d.powerEntity;
+  if (!power) return null;
+  const pe = d.activePowerEntity;
+  if (!pe && nonActiveOf(ctx) <= 0) return null;
+  const expr = cosPhiExprJinja(ctx, power);
+  const label = pe ? t("cos.measured") : t("cos.estimated");
+  const secondary = `${t("card.power_factor")} (${label}) · ${cosPhiSecondary(ctx)}`;
+  // colour is informative, not an alert: ≥ 0.9 green, ≥ 0.7 orange, else grey
+  const colorJinja = pe
+    ? `{% set s = states('${power}') | float(0) %}{% set p = states('${pe}') | float(0) %}` +
+      `{% set c = ([p / s, 1] | min) if s > 0 else 0 %}{{ 'green' if c >= 0.9 else 'orange' if c >= 0.7 else 'grey' }}`
+    : `{% set s = states('${power}') | float(0) %}{% set n = ${nonActiveOf(ctx)} %}` +
+      `{% set c = (([1 - (n / s)**2, 0] | max) | sqrt) if s > n else 0 %}{{ 'green' if c >= 0.9 else 'orange' if c >= 0.7 else 'grey' }}`;
+  if (deps.mushroom) {
+    return withCardMod(deps, {
+      type: "custom:mushroom-template-card",
+      entity: pe || power,
+      primary: `cos φ ${expr}`,
+      secondary,
+      multiline_secondary: true,
+      icon: "mdi:sine-wave",
+      icon_color: colorJinja,
+      tap_action: { action: "more-info" },
+      grid_options: { columns: 6 },
+    }, `
+ha-card {
+  --card-primary-font-size: 22px;
+  --card-primary-font-weight: 700;
+  --card-secondary-font-size: 12px;
+}`);
+  }
+  return {
+    type: "markdown",
+    title: t("card.power_factor"),
+    content: `## cos φ ${expr}\n\n${label} · ${cosPhiSecondary(ctx)}`,
+    grid_options: { columns: 6 },
+  };
+}
+
+/** Plotly filter converting a VA trace to watts on the fly (map_y_numbers:
+ *  non-numeric states such as "unavailable" are left untouched instead of
+ *  becoming NaN). Deviation from the brief's `map_y` — same scope, safer. */
+const plotlyWattsFilters = (n) =>
+  n > 0 ? [{ map_y_numbers: `Math.sqrt(Math.max(0, y * y - ${n} * ${n}))` }] : []; // `N * N` (not a float artefact in the YAML)
+
+/** Plotly "Puissance réelle vs apparente (24 h)" (D0c / e3): SINSTS
+ *  converted to W (or the active_power_entity as is) + CCASN as 30-min
+ *  steps. Both traces share the W axis. Without Plotly: nothing (mini-graph
+ *  cannot transform; Conso live already shows VA + CCASN). */
+function realVsApparentCard(ctx) {
+  const { discovery: d, t } = ctx;
+  const power = d.powerEntity;
+  const ccasn = d.map.active_power;
+  if (!ctx.deps.plotly || !power) return null;
+  const pe = d.activePowerEntity;
+  const n = nonActiveOf(ctx);
+  const entities = [];
+  if (pe) {
+    entities.push({ entity: pe, name: t("trace.active_measured"), unit_of_measurement: "W",
+      line: { width: 2, shape: "hv", color: COLOR_TOTAL } });
+  } else {
+    entities.push({ entity: power, name: n > 0 ? t("trace.active_est") : `${t("trace.sinsts")} (≈ W)`, unit_of_measurement: "W",
+      filters: plotlyWattsFilters(n), line: { width: 2, shape: "hv", color: COLOR_TOTAL } });
+  }
+  if (ccasn) {
+    entities.push({ entity: ccasn, name: t("trace.ccasn"), unit_of_measurement: "W",
+      line: { width: 2, shape: "hv", color: COLOR_SECOND, dash: "dot" } });
+  }
+  return {
+    type: "custom:plotly-graph",
+    title: t("card.real_vs_apparent"),
+    hours_to_show: 24,
+    refresh_interval: "auto",
+    layout: { hovermode: "x unified", yaxis: { title: "W", rangemode: "tozero" } },
+    defaults: { yaxes: { fixedrange: true } },
+    entities,
+    grid_options: { columns: "full" },
+  };
+}
+
+/** The measured-cos-φ `fn` filter body (e3), evaluated by Plotly in the
+ *  browser: for each CCASN point, slot end = floor(x / 30 min) × 30 min
+ *  (snapped forward inside the last 3 min, like the estimator; one point per
+ *  slot, the last row wins; a half-hour equal to the previous one has no
+ *  recorder row and is absent by design),
+ *  S̄ = step-function time mean of vars.s over [end − 30 min, end[ (initial
+ *  sample = last ≤ start, else the point is skipped), cos = min(1, P / S̄).
+ *  Non-numeric / non-positive values are skipped. Returns {xs, ys} — x = slot
+ *  END. Exported for the harness (compiled with `new Function`). */
+export const COS_PHI_FN = `({xs, ys, vars}) => {
+  const S = 1.8e6;
+  const sv = (vars && vars.s) || {};
+  const sx = (sv.xs || []).map((d) => +d);
+  const sy = (sv.ys || []).map((v) => Number(v));
+  const outX = [], outY = [];
+  for (let i = 0; i < xs.length; i++) {
+    const p = Number(ys[i]);
+    if (!isFinite(p) || p <= 0) continue;
+    const r = (+xs[i]) % S;
+    const end = +xs[i] - r + (r > S - 1.8e5 ? S : 0); // snap a row just before :00/:30 forward (see slotEndOf)
+    const start = end - S;
+    let cur = NaN, j = 0;
+    for (; j < sx.length && sx[j] <= start; j++) if (isFinite(sy[j])) cur = sy[j];
+    if (!isFinite(cur)) continue;
+    let acc = 0, t = start;
+    for (; j < sx.length && sx[j] < end; j++) {
+      if (!isFinite(sy[j])) continue;
+      acc += cur * (sx[j] - t); t = sx[j]; cur = sy[j];
+    }
+    acc += cur * (end - t);
+    const mean = acc / S;
+    if (!(mean > 0)) continue;
+    const cos = Math.min(1, p / mean);
+    if (outX.length && +outX[outX.length - 1] === end) outY[outY.length - 1] = cos; // several rows in one slot: keep the last
+    else { outX.push(new Date(end)); outY.push(cos); }
+  }
+  return { xs: outX, ys: outY };
+}`;
+
+/** Plotly "Facteur de puissance (3 j)" (e3): trace 1 = SINSTS, internal,
+ *  stored in vars.s (MUST come first); trace 2 = CCASN through COS_PHI_FN;
+ *  trace 3 (only with a valid N) = model cos φ from SINSTS via map_y_numbers.
+ *  Needs SINSTS + CCASN history; without Plotly there is no cos φ graph. */
+function powerFactorGraphCard(ctx) {
+  const { discovery: d, t } = ctx;
+  const power = d.powerEntity;
+  const ccasn = d.map.active_power;
+  if (!ctx.deps.plotly || !power || !ccasn) return null;
+  const n = nonActiveOf(ctx);
+  const entities = [
+    { entity: power, internal: true, filters: [{ store_var: "s" }] },
+    {
+      entity: ccasn,
+      name: t("trace.cos_measured"),
+      unit_of_measurement: "",
+      mode: "lines+markers",
+      line: { width: 2, shape: "linear", color: PHASE_COLORS[2] },
+      marker: { size: 5 },
+      hovertemplate: "%{y:.2f}<extra>%{fullData.name}</extra>",
+      filters: [{ fn: COS_PHI_FN }],
+    },
+  ];
+  if (n > 0) {
+    entities.push({
+      entity: power,
+      name: t("trace.cos_model"),
+      unit_of_measurement: "",
+      line: { width: 1, shape: "hv", dash: "dot", color: COLOR_TOTAL },
+      hovertemplate: "%{y:.2f}<extra>%{fullData.name}</extra>",
+      filters: [{ map_y_numbers: `y > ${n} ? Math.sqrt(Math.max(0, 1 - ${n} * ${n} / (y * y))) : 0` }],
+    });
+  }
+  return {
+    type: "custom:plotly-graph",
+    title: t("card.power_factor_3d"),
+    hours_to_show: 72,
+    refresh_interval: "auto",
+    layout: { hovermode: "x unified", yaxis: { title: "cos φ", range: [0, 1.05] } },
+    defaults: { yaxes: { fixedrange: true } },
+    entities,
+    grid_options: { columns: "full" },
+  };
+}
+
+/** "Pour des courbes en W" (D0c): copy-paste template sensor YAML with the
+ *  real N, wrapped in {% raw %} so the markdown card does not evaluate the
+ *  snippet's own Jinja. Only when a model N exists and no W sensor is
+ *  detected yet. TODO v1.5: "create the sensor" button via the template
+ *  config flow (out of scope for 1.4). */
+function wattsSensorYamlCard(ctx) {
+  const { discovery: d, t } = ctx;
+  const power = d.powerEntity;
+  const n = nonActiveOf(ctx);
+  if (!power || n <= 0 || d.activePowerEntity) return null;
+  const yaml = [
+    "template:",
+    "  - sensor:",
+    `      - name: "${t("watts_sensor.name")}"`,
+    "        unique_id: zlinky_one_active_power",
+    "        unit_of_measurement: W",
+    "        device_class: power",
+    "        state_class: measurement",
+    "        state: >-",
+    `          {{ ([ (states('${power}') | float(0))**2 - ${n}**2, 0 ] | max) | sqrt | round }}`,
+    `        availability: "{{ is_number(states('${power}')) }}"`,
+  ].join("\n");
+  return {
+    type: "markdown",
+    title: t("card.watts_sensor"),
+    content: `${t("watts_sensor.body", { n: Math.round(n) })}\n\n{% raw %}\n\`\`\`yaml\n${yaml}\n\`\`\`\n{% endraw %}\n\n${t("watts_sensor.after")}`,
+    grid_options: { columns: "full" },
+  };
+}
+
+/** Tri (D0a): per-phase watts, proportional split of the total estimate —
+ *  markdown (mushroom would need 3 cards; the split is an approximation, a
+ *  sober list fits). */
+function phaseWattsCard(ctx) {
+  const { discovery: d, t } = ctx;
+  if (!d.isTri || !d.powerEntity) return null;
+  const phases = (d.phasePowerEntities || []).filter(Boolean);
+  if (phases.length < 2) return null;
+  const n = nonActiveOf(ctx);
+  if (n <= 0 && !d.activePowerEntity) return null;
+  const lines = phases.map((eid, i) =>
+    `**${t("trace.phase", { n: i + 1 })}** : ${phaseWattsExprJinja(ctx, eid, d.powerEntity)}`);
+  lines.push("", `**${t("trace.total")}** : ${totalWattsVaJinja(ctx, d.powerEntity)}`);
+  return { type: "markdown", title: t("card.phase_watts"), content: lines.join("\n"), grid_options: { columns: "full" } };
 }
 
 /* ── v1.3 STGE chips (D1) ────────────────────────────────────────────────
@@ -2405,15 +3735,18 @@ function overviewRecordsRow(ctx) {
   }
   const prefVA = d.prefVA;
   const kva = prefVA ? prefVA / 1000 : null;
+  const n = nonActiveOf(ctx);
+  // v1.4 (D0b): SMAXSN is a VA peak; its watts are always the MODEL estimate
+  // (no W history behind a peak, even with an active_power_entity).
   const mk = (eid, icon, label) =>
     withCardMod(deps, {
       type: "custom:mushroom-template-card",
       entity: eid,
-      primary: `{{ states('${eid}') | int(0) }} VA`,
+      primary: wattsLabelJinja(eid, n),
       secondary: prefVA
         ? `{% set pct = (100 * states('${eid}') | float(0) / ${prefVA}) | round %}` +
-          `${label} — {{ pct }} % ${t("records.of_sub", { kva })}`
-        : label,
+          `${label} — {{ states('${eid}') | int(0) }} VA · {{ pct }} % ${t("records.of_sub", { kva })}`
+        : `${label} — {{ states('${eid}') | int(0) }} VA`,
       // the hero-record sentence (~45 chars) sits in a half-width card: a
       // single-line secondary would ellipsis-truncate it on phone widths
       multiline_secondary: true,
@@ -2500,22 +3833,31 @@ function loadCurveCard(ctx) {
   if (!ctx.deps.plotly) {
     return { type: "history-graph", title: t("card.power_today_vs_yesterday"), hours_to_show: 24, entities: [{ entity: power }] };
   }
+  // v1.4 (D0c): both curves in W — the active_power_entity as is, else
+  // SINSTS converted on the fly (N = 0 ⇒ identity, still labelled "≈ W").
+  const src = d.activePowerEntity || power;
+  const filters = d.activePowerEntity ? [] : plotlyWattsFilters(nonActiveOf(ctx));
+  const unit = "W";
   const entities = [
     {
-      entity: power,
+      entity: src,
       name: t("trace.today"),
+      unit_of_measurement: unit,
+      filters,
       line: { width: 2, shape: "hv", color: "#e6550d" },
     },
   ];
   const ghost = {
-    entity: power,
+    entity: src,
     name: t("trace.yesterday"),
+    unit_of_measurement: unit,
     time_offset: "1d",
     extend_to_present: false,
+    filters,
     line: { width: 1, dash: "dot", color: "#3182bd" },
-    hovertemplate: `%{y:.0f} VA (${t("trace.yesterday").toLowerCase()})<extra></extra>`,
+    hovertemplate: `%{y:.0f} ${unit} (${t("trace.yesterday").toLowerCase()})<extra></extra>`,
   };
-  if (stateClassOf(hass, power) === "measurement") {
+  if (stateClassOf(hass, src) === "measurement") {
     // hourly mean via long-term statistics — cheap and smooth
     ghost.statistic = "mean";
     ghost.period = "hour";
@@ -2541,7 +3883,7 @@ function loadCurveCard(ctx) {
     refresh_interval: "auto",
     layout: {
       hovermode: "x unified",
-      yaxis: { title: "VA", rangemode: "tozero" },
+      yaxis: { title: unit, rangemode: "tozero" },
       yaxis9: { visible: false, fixedrange: true },
     },
     defaults: { yaxes: { fixedrange: true } },
@@ -2697,16 +4039,17 @@ function builtinEnergyCard(ctx, traces, { monthly = false } = {}) {
  *  months — so no mixed or all-raw variant is emitted (the energy view shows a
  *  needs-statistics note instead).
  */
-function plotlyCostCard(ctx, traces) {
-  const { options, hass, t } = ctx;
-  const prices = options.prices || {};
+function plotlyCostCard(ctx, traces, { period = "month" } = {}) {
+  const { hass, t, lang } = ctx;
+  // v1.4: prices come from the resolver (user > Energy dashboard > EDF grid).
+  const prices = (ctx.pricing && ctx.pricing.prices) || {};
+  const daily = period === "day";
   const priceFor = (i, prop) => {
     switch (ctx.discovery.tariff) {
       case "tempo": {
         const tp = prices.tempo || {};
-        const keys = ["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"];
         const n = /tier(\d+)/.exec(prop);
-        return n ? Number(tp[keys[Number(n[1]) - 1]]) : NaN;
+        return n ? Number(tp[TEMPO_KEYS[Number(n[1]) - 1]]) : NaN;
       }
       case "hchp": {
         const n = /tier(\d+)/.exec(prop);
@@ -2743,15 +4086,16 @@ function plotlyCostCard(ctx, traces) {
     varNames.push(varName);
     entities.push({
       entity: tr.entity,
-      name: `${tr.name} (${tr.price} €/kWh)`,
+      name: `${tr.name} (${fmtNum(tr.price, lang, 4)} €/kWh)`,
       type: "bar",
       marker: { color: tr.color },
       statistic: "sum",
-      period: "month", // all source traces share period: month so ys indexes align
+      period, // all source traces share one period so ys indexes align
       filters: ["delta", { multiply: tr.price }, { store_var: varName }],
     });
   });
-  const sub = Number(prices.subscription_monthly) || 0;
+  // Daily bars exclude the subscription (a monthly amount); monthly bars add it.
+  const sub = daily ? 0 : Number(prices.subscription_monthly) || 0;
   const sumExpr = varNames.map((v) => `vars.${v}.ys[i]`).join(" + ") + (sub ? ` + ${sub}` : "");
   // Total: synthetic text trace AFTER all store_var traces (top-to-bottom eval)
   const total = {
@@ -2760,7 +4104,7 @@ function plotlyCostCard(ctx, traces) {
     type: "scatter",
     mode: "text",
     textposition: "top center",
-    texttemplate: "<b>%{y:.0f} €</b>",
+    texttemplate: daily ? "<b>%{y:.2f} €</b>" : "<b>%{y:.0f} €</b>",
     showlegend: false,
     hoverinfo: "skip",
     // hoverinfo:skip alone loses to the hovertemplate injected by
@@ -2769,24 +4113,29 @@ function plotlyCostCard(ctx, traces) {
     hovertemplate: null,
     cliponaxis: false,
     statistic: "sum",
-    period: "month",
+    period,
     filters: ["delta", { map_y_numbers: sumExpr }],
   };
   entities.push(total);
 
+  // Range = N periods: HA returns the (partial) bucket that CONTAINS the range
+  // start (verified live: start_time = now − 7 d → 8 day buckets), and that
+  // first bucket is exactly what `delta` drops (research-plotly §6). So "7d"
+  // → 7 daily bars (today last, refreshed every minute) and "13M" → 13 months.
+  // fix round 1: was "8d", which showed 8 bars under a « 7 j » title.
   return { card: {
     type: "custom:plotly-graph",
-    title: t("card.monthly_cost"),
-    hours_to_show: "13M",
-    refresh_interval: 0,
+    title: t(daily ? "card.daily_cost" : "card.monthly_cost"),
+    hours_to_show: daily ? "7d" : "13M",
+    refresh_interval: daily ? 60 : 0,
     layout: {
       barmode: "stack",
       hovermode: "x unified",
-      yaxis: { title: "€", rangemode: "tozero", tickformat: ".0f" },
+      yaxis: { title: "€", rangemode: "tozero", tickformat: daily ? ".2f" : ".0f" },
     },
     defaults: {
       entity: {
-        xperiod: "M1",
+        xperiod: daily ? 86400000 : "M1",
         xperiodalignment: "middle",
         unit_of_measurement: "€", // one shared auto-assigned y-axis
         hovertemplate: "%{y:.2f} €<extra>%{fullData.name}</extra>",
@@ -2833,13 +4182,19 @@ export class ZlinkyOverviewViewStrategy {
     if (!d.pinned && d.candidates && d.candidates.length > 1) {
       warnCards.push(markdownWarning(t, t("warn.multi_device", { list: d.candidates.map((c) => `\`${c}\``).join(", ") })));
     }
+    if (typeof options.active_power_entity === "string" && ENTITY_ID_RE.test(options.active_power_entity) && !d.activePowerEntity) {
+      warnCards.push(markdownWarning(t, t("warn.active_power_entity_missing", { entity: `\`${options.active_power_entity}\`` })));
+    }
     warnCards.push(depsWarningCard(ctx));
 
     // S1 — Ma puissance: gauge ALWAYS (B2) + mushroom big number beside it,
-    //      the expl.sinsts caption, then the filled-area 24 h hero graph.
+    //      the watts caption (v1.4: model explanation with the real N + the
+    //      gauge line), the cos φ card (v1.4 e2, only with an estimate or a
+    //      W sensor), then the filled-area 24 h hero graph.
     const bigNumber = bigNumberPowerCard(ctx);
     const liveCards = [gaugeCard(ctx, { half: Boolean(bigNumber) }), bigNumber].filter(Boolean);
-    if (liveCards.length) liveCards.push(captionCard(ctx, t("expl.sinsts")));
+    if (liveCards.length) liveCards.push(captionCard(ctx, wattsExplanation(ctx)));
+    liveCards.push(...withCaption(ctx, cosPhiCard(ctx), t("expl.cos_phi")));
     liveCards.push(...withCaption(ctx, heroPowerGraphCard(ctx), t("expl.power_total")));
     // producer: injected power mirror stays with the live group
     if (d.isProducer && d.map.injected_v_a) {
@@ -2879,6 +4234,11 @@ export class ZlinkyOverviewViewStrategy {
       tariffCards.push(tariffBadgeJinja(ctx));
       if (d.tariff === "tempo") tariffCards.push(captionCard(ctx, t("expl.tempo_hero")));
     }
+    // v1.4 (D2a): « Mon abonnement » after the contract card, or an invitation
+    // when nothing could be priced for a reason the user can fix.
+    tariffCards.push(...withCaption(ctx, subscriptionCard(ctx), subscriptionCaption(ctx)));
+    const invitation = invitationCard(ctx);
+    if (invitation) tariffCards.push(invitation);
     const tariffBadgeEntity = d.map.current_price || d.map.current_tarif;
     const tariffBadges = tariffBadgeEntity
       ? [{ type: "entity", entity: tariffBadgeEntity, icon: "mdi:tag-text-outline", state_content: ["state"], tap_action: { action: "more-info" } }]
@@ -2957,6 +4317,22 @@ export class ZlinkyPowerViewStrategy {
       );
     }
 
+    // S1b — v1.4 "Ma puissance réelle": VA → W (Plotly), measured cos φ over
+    //       3 days (Plotly), and the copy-paste template sensor. Without
+    //       Plotly only the YAML helper remains (the deps warning card
+    //       mentions the missing graphs).
+    const realCards = [];
+    // fix round 1: captions mirror wattsExplanation() — sensor / no model /
+    // model — so "0 VAR" or a "model curve" are never described when absent.
+    const nReal = nonActiveOf(ctx);
+    const rvaCaption = d.activePowerEntity
+      ? t("expl.real_vs_apparent_entity", { entity: `\`${d.activePowerEntity}\`` })
+      : nReal > 0 ? t("expl.real_vs_apparent", { n: Math.round(nReal) }) : t("expl.real_vs_apparent_nohistory");
+    realCards.push(...withCaption(ctx, realVsApparentCard(ctx), rvaCaption));
+    realCards.push(...withCaption(ctx, powerFactorGraphCard(ctx), t(nReal > 0 ? "expl.cos_graph" : "expl.cos_graph_nomodel")));
+    const yamlCard = wattsSensorYamlCard(ctx);
+    if (yamlCard) realCards.push(yamlCard);
+
     // S2 — current sparkline (mono: IRMS1; tri: IRMS1/2/3)
     const currentSeries = d.isTri
       ? [
@@ -3020,6 +4396,7 @@ export class ZlinkyPowerViewStrategy {
     }
     return wrapView([
       { heading: t("head.live_now"), icon: "mdi:pulse", cards: liveCards },
+      { heading: t("head.real_power"), icon: "mdi:lightning-bolt-circle", cards: realCards },
       { heading: t("head.grid_quality"), icon: "mdi:sine-wave", cards: gridCards },
       { heading: t("head.records"), icon: "mdi:trophy", cards: recordCards },
       { cards: [missingEntitiesCard(ctx, ["active_power", "rms_current", "rms_voltage"])] },
@@ -3037,7 +4414,9 @@ export class ZlinkyPhasesViewStrategy {
     const cards = [];
 
     // 0 — v1.3: Conso live per phase (total + phases 1/2/3, points)
+    //     v1.4: + per-phase watts (proportional split of the total estimate)
     const liveCards = withCaption(ctx, consoLiveCard(ctx), t("expl.conso_live_tri"));
+    liveCards.push(...withCaption(ctx, phaseWattsCard(ctx), t("expl.phase_watts")));
 
     // 1 — voltage per phase (URMS1 property has NO _ph_a suffix)
     cards.push(
@@ -3141,14 +4520,18 @@ export class ZlinkyPhasesViewStrategy {
 export class ZlinkyEnergyViewStrategy {
   static async generate(config, hass) {
     const ctx = await getContext(config, hass);
-    const { discovery: d, options, t } = ctx;
+    const { discovery: d, options, t, lang, pricing } = ctx;
     const blocked = setupBlockerView(ctx);
     if (blocked) return blocked;
     const traces = tariffTraces(ctx);
 
-    // v1.2 groups: S1 Jour par jour / S2 Mois par mois / S3 Le coût (only
+    // v1.2 groups: S1 Jour par jour / S2 Mois par mois / S3 Mes coûts (only
     // when a cost card or its warning is emitted). No card_mod on Plotly
     // cards — captions only (R2: 0 Jinja card_mod styles on this view).
+    // v1.4 (D2b) « Mes coûts » order: kWh price chips → native Energy cards
+    // (when the Energy dashboard uses our indexes) → cost per day (7 d, today
+    // = last bar) → cost per month (this month = last bar). Prices come from
+    // the resolver; nothing is emitted when nothing could be priced.
     const dailyCaption =
       d.tariff === "tempo" ? t("expl.daily_bars_tempo")
       : (d.tariff === "hchp" || d.tariff === "hchp+") ? t("expl.daily_bars_hchp")
@@ -3156,6 +4539,24 @@ export class ZlinkyEnergyViewStrategy {
     const dailyCards = [];
     const monthlyCards = [];
     const costCards = [];
+
+    const priced = !!(pricing && pricing.prices);
+    if (priced) {
+      costCards.push(priceChipsCard(ctx));
+      if (pricing.energy_match) {
+        costCards.push({ type: "energy-date-selection" }, { type: "energy-sources-table", title: t("card.energy_table") });
+        // fix round 1: the native table prices with the Energy dashboard's OWN
+        // prices — say so when the dashboard's prices come from elsewhere.
+        if (pricing.source !== "energy") costCards.push(captionCard(ctx, t("expl.energy_native_prices")));
+      }
+    }
+    const costSource = () => {
+      const gm = pricing.grid_meta;
+      const src = pricing.source === "grid" || pricing.source === "bundled"
+        ? t(`src.${pricing.source}`, { date: fmtDate(gm ? gm.applicable_from : "?", lang) })
+        : t(`src.${pricing.source}`);
+      return `${t("expl.cost")} ${t("expl.cost_source", { src })}`;
+    };
 
     if (ctx.deps.plotly) {
       dailyCards.push(...withCaption(ctx, plotlyEnergyCard(ctx, traces, { monthly: false }), dailyCaption));
@@ -3167,10 +4568,11 @@ export class ZlinkyEnergyViewStrategy {
             builtinEnergyCard(ctx, traces, { monthly: true }),
           t("expl.monthly_bars"))
       );
-      const { pricesValid } = validateOptions(options, t);
-      if (pricesValid) {
-        const { card: cost, reason } = plotlyCostCard(ctx, traces);
-        if (cost) costCards.push(...withCaption(ctx, cost, t("expl.cost")));
+      if (priced) {
+        const daily = plotlyCostCard(ctx, traces, { period: "day" });
+        if (daily.card) costCards.push(...withCaption(ctx, daily.card, t("expl.daily_cost")));
+        const { card: cost, reason } = plotlyCostCard(ctx, traces, { period: "month" });
+        if (cost) costCards.push(...withCaption(ctx, cost, costSource()));
         else if (reason === "no_stats") costCards.push(markdownWarning(t, t("warn.cost_needs_stats")));
         else if (reason === "no_priced") {
           costCards.push(markdownWarning(t, t("warn.prices_tariff_mismatch", { tariff: d.tariff })));
@@ -3179,12 +4581,12 @@ export class ZlinkyEnergyViewStrategy {
     } else {
       dailyCards.push(...withCaption(ctx, builtinEnergyCard(ctx, traces, { monthly: false }), dailyCaption));
       monthlyCards.push(...withCaption(ctx, builtinEnergyCard(ctx, traces, { monthly: true }), t("expl.monthly_bars")));
-      if (options.prices) costCards.push(markdownWarning(t, t("warn.cost_needs_plotly")));
+      if (priced) costCards.push(markdownWarning(t, t("warn.cost_needs_plotly")));
     }
     return wrapView([
       { heading: t("head.day_by_day"), icon: "mdi:calendar-today", cards: dailyCards },
       { heading: t("head.month_by_month"), icon: "mdi:calendar-month", cards: monthlyCards },
-      { heading: t("head.cost"), icon: "mdi:currency-eur", cards: costCards },
+      { heading: t("head.cost"), icon: "mdi:currency-eur", cards: costCards.filter(Boolean) },
       { cards: [missingEntitiesCard(ctx, traces.length ? [] : ["current_summ_delivered"])] },
     ], options);
   }
@@ -3343,7 +4745,20 @@ export class ZlinkyDashboardStrategy {
     const t = makeT(lang);
 
     const discovery = await discover(hass, options);
-    discovery.deps = await detectDeps(options);
+    // v1.4: dep detection (≤ 2.5 s), the N estimate (D0a, one history call)
+    // and price resolution (D1, get_prefs + grid fetch under one 4 s
+    // deadline) run in parallel; nested views read discovery.{deps,nonActive,
+    // pricing}. None of them throws; generate() waits ≤ 4 s in total for them.
+    const [deps, nonActive, pricing] = await Promise.all([
+      detectDeps(options),
+      discovery.found ? estimateNonActivePower(hass, { discovery, options }) : null,
+      discovery.found && !(discovery.isHistorique && !discovery.isStandard)
+        ? loadPricing(hass, discovery, options)
+        : EMPTY_PRICING,
+    ]);
+    discovery.deps = deps;
+    if (nonActive) discovery.nonActive = compactNonActive(nonActive);
+    discovery.pricing = pricing;
 
     // Failure modes: single "setup" view with a localized markdown explainer —
     // no crash, no red error cards (DESIGN §3.5).

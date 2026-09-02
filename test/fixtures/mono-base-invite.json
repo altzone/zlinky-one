@@ -1,0 +1,303 @@
+{
+  "description": "Synthetic BASE install (en) without `prices`: supplier unknown -> invitation, no price cards.",
+  "deps": {
+    "mini-graph-card": true,
+    "plotly-graph": true,
+    "mushroom-template-card": true
+  },
+  "config": {
+    "language": "en"
+  },
+  "fetch": "ok",
+  "energy_prefs": "reject",
+  "devices": [
+    {
+      "id": "dd99887766554433221100aabbccddee",
+      "manufacturer": "LiXee",
+      "model": "Lixee ZLinky",
+      "model_id": "ZLinky_TIC",
+      "name": "linky",
+      "sw_version": "4000-0017"
+    }
+  ],
+  "entity_registry": [
+    {
+      "entity_id": "sensor.linky_sinsts",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_SINSTS_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "sinsts"
+    },
+    {
+      "entity_id": "sensor.linky_irms1",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_IRMS1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "irms1"
+    },
+    {
+      "entity_id": "sensor.linky_urms1",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_URMS1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "urms1"
+    },
+    {
+      "entity_id": "sensor.linky_umoy1",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_UMOY1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "umoy1"
+    },
+    {
+      "entity_id": "sensor.linky_ccasn",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_CCASN_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "ccasn"
+    },
+    {
+      "entity_id": "sensor.linky_east",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_EAST_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "east"
+    },
+    {
+      "entity_id": "sensor.linky_easf01",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_EASF01_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "easf01"
+    },
+    {
+      "entity_id": "sensor.linky_easf02",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_EASF02_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "easf02"
+    },
+    {
+      "entity_id": "sensor.linky_easd01",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_EASD01_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "easd01"
+    },
+    {
+      "entity_id": "sensor.linky_current_tarif",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_current_tarif_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_tarif"
+    },
+    {
+      "entity_id": "sensor.linky_current_price",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_current_price_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_price"
+    },
+    {
+      "entity_id": "sensor.linky_ntarf",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_NTARF_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "ntarf"
+    },
+    {
+      "entity_id": "sensor.linky_smaxsn",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_SMAXSN_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "smaxsn"
+    },
+    {
+      "entity_id": "sensor.linky_smaxsn_1",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_SMAXSN-1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "smaxsn_1"
+    },
+    {
+      "entity_id": "sensor.linky_pref",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_PREF_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "pref"
+    },
+    {
+      "entity_id": "sensor.linky_pcoup",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_PCOUP_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "pcoup"
+    },
+    {
+      "entity_id": "sensor.linky_status_register",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_status_register_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "status_register"
+    },
+    {
+      "entity_id": "sensor.linky_vtic",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_VTIC_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "vtic"
+    },
+    {
+      "entity_id": "sensor.linky_meter_serial_number",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_meter_serial_number_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "meter_serial_number"
+    },
+    {
+      "entity_id": "sensor.linky_site_id",
+      "device_id": "dd99887766554433221100aabbccddee",
+      "unique_id": "0x00158d0002222222_site_id_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "site_id"
+    }
+  ],
+  "states": {
+    "sensor.linky_sinsts": {
+      "state": "450",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_irms1": {
+      "state": "2",
+      "attributes": {
+        "unit_of_measurement": "A",
+        "state_class": "measurement"
+      }
+    },
+    "sensor.linky_urms1": {
+      "state": "234",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_umoy1": {
+      "state": "235",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_ccasn": {
+      "state": "410",
+      "attributes": {
+        "unit_of_measurement": "W",
+        "state_class": "measurement"
+      }
+    },
+    "sensor.linky_east": {
+      "state": "5432.100",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_easf01": {
+      "state": "5432.100",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_easf02": {
+      "state": "0.0",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_easd01": {
+      "state": "5432.1",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_current_tarif": {
+      "state": "BASE",
+      "attributes": {}
+    },
+    "sensor.linky_current_price": {
+      "state": "BASE",
+      "attributes": {}
+    },
+    "sensor.linky_ntarf": {
+      "state": "1",
+      "attributes": {}
+    },
+    "sensor.linky_smaxsn": {
+      "state": "2200",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_smaxsn_1": {
+      "state": "1800",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_pref": {
+      "state": "6",
+      "attributes": {
+        "unit_of_measurement": "kVA"
+      }
+    },
+    "sensor.linky_pcoup": {
+      "state": "6",
+      "attributes": {
+        "unit_of_measurement": "kVA"
+      }
+    },
+    "sensor.linky_status_register": {
+      "state": "023A0001",
+      "attributes": {}
+    },
+    "sensor.linky_vtic": {
+      "state": "2",
+      "attributes": {}
+    },
+    "sensor.linky_meter_serial_number": {
+      "state": "033333333333",
+      "attributes": {}
+    },
+    "sensor.linky_site_id": {
+      "state": "09999999999999",
+      "attributes": {}
+    }
+  }
+}

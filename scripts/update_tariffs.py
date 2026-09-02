@@ -156,8 +156,9 @@ def build(text: str) -> dict:
         "options": {
             # key = ZLinky One tariff family; ngtf = supplier calendar names (TIC standard NGTF) mapped to it;
             # index_map = EASFxx -> price key for that family.
+            # "HC ET WEEK-END" is a distinct EDF offer with its own kWh prices — NOT covered by this grid (fix round 1).
             "BASE": {"ngtf": ["BASE"], "index_map": {"EASF01": "BASE"}, "by_kva": {str(k): v for k, v in base.items()}},
-            "HCHP": {"ngtf": ["H PLEINE/CREUSE", "HC ET WEEK-END"], "index_map": {"EASF01": "HC", "EASF02": "HP"}, "by_kva": {str(k): v for k, v in hchp.items()}},
+            "HCHP": {"ngtf": ["H PLEINE/CREUSE"], "index_map": {"EASF01": "HC", "EASF02": "HP"}, "by_kva": {str(k): v for k, v in hchp.items()}},
             "TEMPO": {
                 "ngtf": ["TEMPO"],
                 "index_map": {"EASF01": "HC_BLEU", "EASF02": "HP_BLEU", "EASF03": "HC_BLANC", "EASF04": "HP_BLANC", "EASF05": "HC_ROUGE", "EASF06": "HP_ROUGE"},
