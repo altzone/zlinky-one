@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "supplier": "EDF",
+  "offer": "Tarif Bleu",
+  "regulated": true,
+  "currency": "EUR",
+  "taxes_included": true,
+  "source_url": "https://particulier.edf.fr/content/dam/2-Actifs/Documents/Offres/Grille_prix_Tarif_Bleu.pdf",
+  "applicable_from": "2026-08-01",
+  "options": {
+    "BASE": {
+      "ngtf": [
+        "BASE"
+      ],
+      "index_map": {
+        "EASF01": "BASE"
+      },
+      "by_kva": {
+        "3": {
+          "subscription_eur_month": 12.13,
+          "kwh_eur": {
+            "BASE": 0.2001
+          }
+        },
+        "6": {
+          "subscription_eur_month": 15.86,
+          "kwh_eur": {
+            "BASE": 0.2001
+          }
+        },
+        "9": {
+          "subscription_eur_month": 19.88,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "12": {
+          "subscription_eur_month": 23.76,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "15": {
+          "subscription_eur_month": 27.4,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "18": {
+          "subscription_eur_month": 31.14,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "24": {
+          "subscription_eur_month": 39.14,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "30": {
+          "subscription_eur_month": 46.47,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        },
+        "36": {
+          "subscription_eur_month": 53.88,
+          "kwh_eur": {
+            "BASE": 0.1985
+          }
+        }
+      }
+    },
+    "HCHP": {
+      "ngtf": [
+        "H PLEINE/CREUSE",
+        "HC ET WEEK-END"
+      ],
+      "index_map": {
+        "EASF01": "HC",
+        "EASF02": "HP"
+      },
+      "by_kva": {
+        "3": {
+          "subscription_eur_month": 12.13,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "6": {
+          "subscription_eur_month": 15.86,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "9": {
+          "subscription_eur_month": 19.88,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "12": {
+          "subscription_eur_month": 23.76,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "15": {
+          "subscription_eur_month": 27.4,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "18": {
+          "subscription_eur_month": 31.14,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "24": {
+          "subscription_eur_month": 39.14,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "30": {
+          "subscription_eur_month": 46.47,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        },
+        "36": {
+          "subscription_eur_month": 53.88,
+          "kwh_eur": {
+            "HP": 0.2142,
+            "HC": 0.1589
+          }
+        }
+      }
+    },
+    "TEMPO": {
+      "ngtf": [
+        "TEMPO"
+      ],
+      "index_map": {
+        "EASF01": "HC_BLEU",
+        "EASF02": "HP_BLEU",
+        "EASF03": "HC_BLANC",
+        "EASF04": "HP_BLANC",
+        "EASF05": "HC_ROUGE",
+        "EASF06": "HP_ROUGE"
+      },
+      "by_kva": {
+        "6": {
+          "subscription_eur_month": 15.8,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "9": {
+          "subscription_eur_month": 19.7,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "12": {
+          "subscription_eur_month": 23.5,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "15": {
+          "subscription_eur_month": 27.01,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "18": {
+          "subscription_eur_month": 30.69,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "24": {
+          "subscription_eur_month": 38.21,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "30": {
+          "subscription_eur_month": 45.82,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        },
+        "36": {
+          "subscription_eur_month": 53.76,
+          "kwh_eur": {
+            "HC_BLEU": 0.1356,
+            "HP_BLEU": 0.1654,
+            "HC_BLANC": 0.1536,
+            "HP_BLANC": 0.1921,
+            "HC_ROUGE": 0.1615,
+            "HP_ROUGE": 0.7295
+          }
+        }
+      }
+    }
+  },
+  "extracted_at": "2026-09-02T07:59:55Z"
+}

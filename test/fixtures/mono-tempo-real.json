@@ -1,0 +1,616 @@
+{
+  "description": "Derived from the real HA states dump (mono, TIC standard, TEMPO, PREF 6 kVA) + the real-world disabled ZHA twin device + the real RTE Tempo entities (hekmon/rtetempo) + mushroom installed.",
+  "deps": {
+    "mini-graph-card": true,
+    "plotly-graph": true,
+    "mushroom-template-card": true
+  },
+  "config": {
+    "prices": {
+      "tempo": {
+        "hc_bleu": 0.1296,
+        "hp_bleu": 0.1609,
+        "hc_blanc": 0.1486,
+        "hp_blanc": 0.1894,
+        "hc_rouge": 0.1568,
+        "hp_rouge": 0.7562
+      },
+      "subscription_monthly": 12.86
+    }
+  },
+  "devices": [
+    {
+      "id": "0aaa1111deadbeef2222333344445555",
+      "manufacturer": "LiXee",
+      "model": "ZLinky_TIC",
+      "model_id": null,
+      "name": "lixee ZLinky_TIC",
+      "sw_version": null
+    },
+    {
+      "id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "manufacturer": "LiXee",
+      "model": "Lixee ZLinky",
+      "model_id": "ZLinky_TIC",
+      "name": "Compteur electrique",
+      "sw_version": "4000-0017"
+    }
+  ],
+  "entity_registry": [
+    {
+      "entity_id": "sensor.lixee_zlinky_tic_apparent_power",
+      "device_id": "0aaa1111deadbeef2222333344445555",
+      "unique_id": "00:15:8d:00:00:c0:ff:ee-1-1794-0",
+      "platform": "zha",
+      "disabled_by": "config_entry",
+      "original_name": "apparent_power"
+    },
+    {
+      "entity_id": "sensor.lixee_zlinky_tic_rms_voltage",
+      "device_id": "0aaa1111deadbeef2222333344445555",
+      "unique_id": "00:15:8d:00:00:c0:ff:ee-1-1794-1",
+      "platform": "zha",
+      "disabled_by": "config_entry",
+      "original_name": "rms_voltage"
+    },
+    {
+      "entity_id": "sensor.lixee_zlinky_tic_summation_delivered",
+      "device_id": "0aaa1111deadbeef2222333344445555",
+      "unique_id": "00:15:8d:00:00:c0:ff:ee-1-1794-2",
+      "platform": "zha",
+      "disabled_by": "config_entry",
+      "original_name": "summation_delivered"
+    },
+    {
+      "entity_id": "sensor.lixee_zlinky_tic_tier1_summ_delivered",
+      "device_id": "0aaa1111deadbeef2222333344445555",
+      "unique_id": "00:15:8d:00:00:c0:ff:ee-1-1794-3",
+      "platform": "zha",
+      "disabled_by": "config_entry",
+      "original_name": "tier1_summ_delivered"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_meter_serial_number",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_meter_serial_number_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "ADSC"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_current_tarif",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_current_tarif_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "NGTF"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_east",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EAST_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf01",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF01_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf02",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF02_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf03",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF03_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf04",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF04_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf05",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF05_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easf06",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASF06_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_site_id",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_site_id_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "PRM"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_pref",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_PREF_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "PREF"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_pcoup",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_PCOUP_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "PCOUP"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_vtic",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_VTIC_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "VTIC"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_ccasn",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_CCASN_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Puissance"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_ccasn_1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_CCASN-1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Puissance"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_umoy1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_UMOY1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "UMOY1"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_irms1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_IRMS1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Courant"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_urms1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_URMS1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "URMS1"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easd01",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASD01_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_easd02",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_EASD02_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "Énergie"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_current_date",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_current_date_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "DATE"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_ntarf",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_NTARF_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "NTARF"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_current_price",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_current_price_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "LTARF"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_message1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_message1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "MSG1"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_message2",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_message2_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "MSG2"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_relais",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_relais_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "RELAIS"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_status_register",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_status_register_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "STGE"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_smaxsn",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_SMAXSN_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "SMAXSN"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_sinsts",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_SINSTS_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "SINSTS"
+    },
+    {
+      "entity_id": "sensor.compteur_electrique_smaxsn_1",
+      "device_id": "f8afa3980a1b2c3d4e5f60718293a4b5",
+      "unique_id": "0x00158d0000c0ffee_SMAXSN-1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "SMAXSN-1"
+    }
+  ],
+  "states": {
+    "sensor.compteur_electrique_meter_serial_number": {
+      "state": "021234567890",
+      "attributes": {
+        "friendly_name": "Compteur electrique ADSC"
+      }
+    },
+    "sensor.compteur_electrique_current_tarif": {
+      "state": "TEMPO",
+      "attributes": {
+        "friendly_name": "Compteur electrique NGTF"
+      }
+    },
+    "sensor.compteur_electrique_east": {
+      "state": "19407.475",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf01": {
+      "state": "11078.689",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf02": {
+      "state": "6801.796",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf03": {
+      "state": "332.323",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf04": {
+      "state": "804.891",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf05": {
+      "state": "143.14",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easf06": {
+      "state": "246.57",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_site_id": {
+      "state": "01234567890123",
+      "attributes": {
+        "friendly_name": "Compteur electrique PRM"
+      }
+    },
+    "sensor.compteur_electrique_pref": {
+      "state": "6",
+      "attributes": {
+        "unit_of_measurement": "kVA",
+        "friendly_name": "Compteur electrique PREF"
+      }
+    },
+    "sensor.compteur_electrique_pcoup": {
+      "state": "6",
+      "attributes": {
+        "unit_of_measurement": "kVA",
+        "friendly_name": "Compteur electrique PCOUP"
+      }
+    },
+    "sensor.compteur_electrique_vtic": {
+      "state": "2",
+      "attributes": {
+        "friendly_name": "Compteur electrique VTIC"
+      }
+    },
+    "sensor.compteur_electrique_ccasn": {
+      "state": "326",
+      "attributes": {
+        "state_class": "measurement",
+        "unit_of_measurement": "W",
+        "device_class": "power",
+        "friendly_name": "Compteur electrique Puissance"
+      }
+    },
+    "sensor.compteur_electrique_ccasn_1": {
+      "state": "402",
+      "attributes": {
+        "state_class": "measurement",
+        "unit_of_measurement": "W",
+        "device_class": "power",
+        "friendly_name": "Compteur electrique Puissance"
+      }
+    },
+    "sensor.compteur_electrique_umoy1": {
+      "state": "238",
+      "attributes": {
+        "unit_of_measurement": "V",
+        "friendly_name": "Compteur electrique UMOY1"
+      }
+    },
+    "sensor.compteur_electrique_irms1": {
+      "state": "3",
+      "attributes": {
+        "state_class": "measurement",
+        "unit_of_measurement": "A",
+        "device_class": "current",
+        "friendly_name": "Compteur electrique Courant"
+      }
+    },
+    "sensor.compteur_electrique_urms1": {
+      "state": "239",
+      "attributes": {
+        "unit_of_measurement": "V",
+        "friendly_name": "Compteur electrique URMS1"
+      }
+    },
+    "sensor.compteur_electrique_easd01": {
+      "state": "10423.819",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_easd02": {
+      "state": "5142.282",
+      "attributes": {
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+        "device_class": "energy",
+        "friendly_name": "Compteur electrique Énergie"
+      }
+    },
+    "sensor.compteur_electrique_current_date": {
+      "state": "E260831205031",
+      "attributes": {
+        "friendly_name": "Compteur electrique DATE"
+      }
+    },
+    "sensor.compteur_electrique_ntarf": {
+      "state": "2",
+      "attributes": {
+        "friendly_name": "Compteur electrique NTARF"
+      }
+    },
+    "sensor.compteur_electrique_current_price": {
+      "state": "HP BLEU",
+      "attributes": {
+        "friendly_name": "Compteur electrique LTARF"
+      }
+    },
+    "sensor.compteur_electrique_message1": {
+      "state": "PAS DE MESSAGE",
+      "attributes": {
+        "friendly_name": "Compteur electrique MSG1"
+      }
+    },
+    "sensor.compteur_electrique_message2": {
+      "state": "",
+      "attributes": {
+        "friendly_name": "Compteur electrique MSG2"
+      }
+    },
+    "sensor.compteur_electrique_relais": {
+      "state": "0",
+      "attributes": {
+        "friendly_name": "Compteur electrique RELAIS"
+      }
+    },
+    "sensor.compteur_electrique_status_register": {
+      "state": "013A4401",
+      "attributes": {
+        "friendly_name": "Compteur electrique STGE"
+      }
+    },
+    "sensor.compteur_electrique_smaxsn": {
+      "state": "1690",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "friendly_name": "Compteur electrique SMAXSN"
+      }
+    },
+    "sensor.compteur_electrique_sinsts": {
+      "state": "663",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "friendly_name": "Compteur electrique SINSTS"
+      }
+    },
+    "sensor.compteur_electrique_smaxsn_1": {
+      "state": "540",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "friendly_name": "Compteur electrique SMAXSN-1"
+      }
+    },
+    "sensor.rte_tempo_couleur_actuelle": {
+      "state": "Bleu",
+      "attributes": {
+        "friendly_name": "RTE Tempo Couleur actuelle"
+      }
+    },
+    "sensor.rte_tempo_couleur_actuelle_visuel": {
+      "state": "🔵",
+      "attributes": {
+        "friendly_name": "RTE Tempo Couleur actuelle visuel"
+      }
+    },
+    "sensor.rte_tempo_prochaine_couleur": {
+      "state": "Bleu",
+      "attributes": {
+        "friendly_name": "RTE Tempo Prochaine couleur"
+      }
+    },
+    "sensor.rte_tempo_prochaine_couleur_visuel": {
+      "state": "🔵",
+      "attributes": {
+        "friendly_name": "RTE Tempo Prochaine couleur visuel"
+      }
+    },
+    "sensor.rte_tempo_prochaine_couleur_changement": {
+      "state": "2026-09-01T04:00:00+00:00",
+      "attributes": {
+        "device_class": "timestamp"
+      }
+    },
+    "binary_sensor.rte_tempo_heures_creuses": {
+      "state": "off",
+      "attributes": {
+        "friendly_name": "RTE Tempo Heures creuses"
+      }
+    },
+    "sensor.rte_tempo_heures_creuses_changement": {
+      "state": "2026-08-31T20:00:00+00:00",
+      "attributes": {
+        "device_class": "timestamp"
+      }
+    },
+    "sensor.rte_tempo_cycle_jours_restants_bleu": {
+      "state": "-1",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_jours_restants_blanc": {
+      "state": "0",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_jours_restants_rouge": {
+      "state": "0",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_jours_deja_places_bleu": {
+      "state": "301",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_jours_deja_places_blanc": {
+      "state": "43",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_jours_deja_places_rouge": {
+      "state": "22",
+      "attributes": {}
+    },
+    "sensor.rte_tempo_cycle_prochaine_reinitialisation": {
+      "state": "2026-09-01T04:00:00+00:00",
+      "attributes": {
+        "device_class": "timestamp"
+      }
+    },
+    "calendar.rte_tempo_calendrier": {
+      "state": "on",
+      "attributes": {
+        "friendly_name": "RTE Tempo Calendrier"
+      }
+    }
+  }
+}

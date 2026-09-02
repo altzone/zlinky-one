@@ -1,0 +1,11 @@
+{
+  "name": "zlinky-one",
+  "version": "1.3.0",
+  "description": "ZLinky One — auto-generated Lovelace dashboard strategy for the LiXee ZLinky_TIC (zigbee2mqtt, TIC standard)",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "fixtures": "node test/make-fixtures.mjs",
+    "test": "node --check dist/zlinky-dashboard.js && node test/harness.mjs"
+  }
+}

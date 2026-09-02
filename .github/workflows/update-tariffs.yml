@@ -1,0 +1,48 @@
+name: Update tariffs
+
+# Keeps tariffs/fr-edf-tarif-bleu.json in sync with the public EDF « Tarif Bleu »
+# price grid (PDF). The dashboard reads this file at runtime straight from the
+# repository, so a tariff change reaches every installation without a release.
+# The extractor is strict (see scripts/update_tariffs.py): any parsing doubt
+# fails the job and nothing is committed.
+
+on:
+  schedule:
+    # Mondays 06:17 UTC — tariff changes land on the 1st of February / August,
+    # a weekly check catches them within days.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-tariffs
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Fetch + extract EDF Tarif Bleu grid
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install poppler (pdftotext)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Extract grid
+        run: python3 scripts/update_tariffs.py
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- tariffs/; then
+            echo "tariffs unchanged"
+            exit 0
+          fi
+          DATE=$(python3 -c "import json;print(json.load(open('tariffs/fr-edf-tarif-bleu.json'))['applicable_from'])")
+          git config user.name "zlinky-one tariff bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add tariffs/
+          git commit -m "tariffs: EDF Tarif Bleu grid applicable from ${DATE}"
+          git push

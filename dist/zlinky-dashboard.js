@@ -1,0 +1,3446 @@
+/**
+ * ZLinky One — auto-generated Lovelace dashboard strategy for the LiXee ZLinky_TIC
+ * (zigbee2mqtt, TIC "standard" mode, mono + triphasé, BASE / HC-HP / TEMPO aware).
+ *
+ * Single-file, hand-written ES module. No build step: this file IS the source.
+ *
+ * Registered custom elements:
+ *   ll-strategy-dashboard-zlinky          -> strategy: { type: custom:zlinky }
+ *   ll-strategy-view-zlinky-overview      -> custom:zlinky-overview
+ *   ll-strategy-view-zlinky-power         -> custom:zlinky-power
+ *   ll-strategy-view-zlinky-phases        -> custom:zlinky-phases (tri only)
+ *   ll-strategy-view-zlinky-energy        -> custom:zlinky-energy
+ *   ll-strategy-view-zlinky-details       -> custom:zlinky-details
+ *
+ * Design reference: DESIGN.md §3 (discovery), §4 (cards), §5 (options).
+ * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
+ */
+
+export const VERSION = "1.3.0";
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 1 — i18n (fr default, en)
+ * ════════════════════════════════════════════════════════════════════════ */
+
+export const I18N = {
+  fr: {
+    "view.overview": "Vue d'ensemble",
+    "view.power": "Puissance",
+    "view.phases": "Phases",
+    "view.energy": "Énergie",
+    "view.details": "Compteur",
+    "view.setup": "Installation",
+
+    "card.instant_power": "Puissance instantanée",
+    "card.today": "Aujourd'hui",
+    "card.this_month": "Ce mois",
+    "card.daily_energy_7d": "Énergie quotidienne (7 j)",
+    "card.meter_state": "État du compteur",
+    "card.relays": "Relais virtuels",
+    "card.injected_24h": "Puissance injectée (24 h)",
+    "card.injected_today": "Injection aujourd'hui",
+    "card.power_today_vs_yesterday": "Puissance — aujourd'hui vs hier",
+    "card.yesterday": "Hier",
+    "card.load_curve": "Courbe de charge (moyenne 30 min, W)",
+    "card.current_24h": "Courant (24 h)",
+    "card.voltage_24h": "Tension (24 h)",
+    "card.records": "Records",
+    "card.voltage_by_phase": "Tension par phase",
+    "card.current_by_phase": "Courant par phase",
+    "card.power_by_phase": "Puissance apparente par phase (équilibrage)",
+    "card.records_by_phase": "Records par phase",
+    "card.daily_energy": "Consommation quotidienne",
+    "card.monthly_energy": "Consommation mensuelle",
+    "card.monthly_cost": "Coût mensuel estimé",
+    "card.total": "Total",
+
+    "trace.today": "Aujourd'hui",
+    "trace.yesterday": "Hier",
+    "trace.total": "Total",
+
+    "tariff.hc": "Heures Creuses",
+    "tariff.hp": "Heures Pleines",
+    "tariff.base": "Consommation",
+    "tariff.current_index": "Index en cours",
+    "tariff.contract": "Contrat",
+    "tariff.today": "Aujourd'hui",
+    "tariff.tomorrow": "Demain",
+    "tempo.hc_bleu": "HC Bleu",
+    "tempo.hp_bleu": "HP Bleu",
+    "tempo.hc_blanc": "HC Blanc",
+    "tempo.hp_blanc": "HP Blanc",
+    "tempo.hc_rouge": "HC Rouge",
+    "tempo.hp_rouge": "HP Rouge",
+
+    "hero.tomorrow_unknown": "pas encore annoncée (publiée vers 10 h 40)",
+    "hero.today_unknown": "indisponible",
+    "hero.in": "dans",
+    "hero.at": "à",
+    "group.identity_card": "Carte d'identité du compteur",
+    "group.tempo_cycle": "Mon cycle Tempo",
+    "group.prices": "Mes tarifs",
+    "id.prm": "PRM — Point de livraison",
+    "expl.prm": "L'identifiant unique (14 chiffres) de votre point de livraison — c'est lui que demande un fournisseur pour reprendre votre contrat.",
+    "id.adsc": "ADSC — Numéro de série",
+    "expl.adsc": "Le numéro de série du compteur Linky, gravé sur sa face avant.",
+    "id.vtic": "VTIC — Version de la TIC",
+    "expl.vtic": "La version de la Télé-Information Client émise par le compteur (2 = TIC standard actuelle).",
+    "id.pref": "PREF — Puissance souscrite",
+    "expl.pref": "La puissance apparente de votre contrat : la dépasser durablement finit par faire disjoncter le compteur.",
+    "id.pcoup": "PCOUP — Puissance de coupure",
+    "expl.pcoup": "Le seuil au-delà duquel le compteur coupe réellement (en général égal à la puissance souscrite).",
+    "id.relais": "RELAIS — Relais virtuels",
+    "expl.relais": "L'état des 8 relais virtuels pilotables du compteur (chauffe-eau, chauffage…).",
+    "id.east": "EAST — Index total",
+    "expl.east": "L'énergie totale soutirée depuis la mise en service — l'index que facture votre fournisseur.",
+    "cycle.bleu": "Jours Bleus",
+    "cycle.blanc": "Jours Blancs",
+    "cycle.rouge": "Jours Rouges",
+    "cycle.days_placed": "jours placés",
+    "cycle.days": "jour(s)",
+    "cycle.reset": "Prochaine réinitialisation",
+    "cycle.reset_expl": "Les compteurs de jours repartent de zéro au début du cycle Tempo (1er septembre).",
+    "price.current": "en cours",
+    "price.period": "Période",
+    "price.kwh": "Prix (€/kWh)",
+    "price.subscription": "Abonnement (€/mois)",
+    "records.explain": "SMAXSN est la pointe de puissance atteinte aujourd'hui (SMAXSN-1 : hier). Rapportée à votre puissance souscrite, elle dit si votre abonnement est bien dimensionné.",
+    "records.of_pref": "de la puissance souscrite",
+
+    // v1.2 — section headings, records row, explanation captions
+    "head.tariff": "Mon tarif",
+    "head.live": "Ma puissance",
+    "head.records": "Mes records",
+
+    // v1.3 — sections layout, heading badges, Conso live, STGE chips
+    "head.live_now": "En direct",
+    "head.phases_live": "Conso live par phase",
+    "head.per_phase": "Par phase",
+    "head.records_phase": "Records par phase",
+    "badge.subscription": "Abonnement",
+    "badge.index": "Index",
+    "card.power_total_24h": "Puissance totale (24 h)",
+    "card.conso_live": "Conso live (6 h)",
+    "trace.sinsts": "Puissance apparente",
+    "trace.ccasn": "Charge moyenne 30 min",
+    "trace.phase": "Phase {n}",
+    "power.share": "{pct} % de votre abonnement {kva} kVA · marge {margin} VA",
+    "power.over": "{pct} % — dépassement de {over} VA",
+    "power.no_pref": "Puissance apparente instantanée",
+    "expl.power_total":
+      "Votre puissance apparente sur 24 h, colorée selon votre abonnement : vert = à l'aise, orange = au-delà de 60 %, rouge = proche de la coupure (85 %). Le chiffre au centre est la valeur actuelle.",
+    "expl.conso_live":
+      "Deux courbes sur 6 h : la puissance apparente instantanée (VA, relevée toutes les 15 min) et la charge moyenne par demi-heure (W) telle que la voit votre fournisseur. Survolez les points pour lire les valeurs.",
+    "expl.conso_live_tri":
+      "La puissance totale et celle de chaque phase sur 6 h. Des courbes très différentes signalent un déséquilibre : rééquilibrez les gros appareils entre les phases.",
+    "expl.meter_chips":
+      "Les états utiles au quotidien décodés depuis le registre de statut du compteur. Le tableau complet est dans l'onglet Détails.",
+    "chip.cutoff_labels":
+      "['Disjoncteur fermé','Coupure : surpuissance','Coupure : surtension','Coupure : délestage','Coupure : ordre CPL / Euridis','Coupure : surchauffe (courant fort)','Coupure : surchauffe (courant faible)','Coupure : cause inconnue']",
+    "chip.cutoff_short": "Disjoncteur",
+    "chip.overpower_ok": "Puissance dans le contrat",
+    "chip.overpower_alert": "Dépassement de puissance",
+    "chip.overpower_short": "Puissance",
+    "chip.overvoltage_ok": "Tension normale",
+    "chip.overvoltage_alert": "Surtension sur une phase",
+    "chip.overvoltage_short": "Tension",
+    "chip.cover_ok": "Cache-bornes fermé",
+    "chip.cover_alert": "Cache-bornes ouvert",
+    "chip.cover_short": "Cache-bornes",
+    "chip.clock_ok": "Horloge à l’heure",
+    "chip.clock_alert": "Horloge dégradée",
+    "chip.clock_short": "Horloge",
+    "chip.consumer": "Consommateur",
+    "chip.producer": "Producteur",
+    "chip.producer_injecting": "Producteur · injection en cours",
+    "chip.mode_short": "Mode",
+    "chip.peak_none": "Pas de pointe mobile",
+    "chip.peak_notice": "Préavis pointe mobile PM{pm}",
+    "chip.peak_active": "Pointe mobile PM{pm} en cours",
+    "chip.peak_short": "Pointe mobile",
+    "chip.unknown": "état inconnu",
+    "chip.unknown_all": "État du compteur inconnu — registre STGE indisponible",
+    "chip.relays_none": "8 relais virtuels — aucun activé",
+    "chip.relays_closed": "Relais fermés : {list}",
+    "chip.relays_short": "Relais",
+    "head.energy": "Mon énergie",
+    "head.meter": "Mon compteur",
+    "head.grid_quality": "Qualité du réseau",
+    "head.day_by_day": "Jour par jour",
+    "head.month_by_month": "Mois par mois",
+    "head.cost": "Le coût",
+    "card.load_curve_human": "Consommation moyenne par demi-heure",
+    "records.peak_today": "Pic du jour",
+    "records.peak_yesterday": "Pic d'hier",
+    "records.of_sub": "de votre abonnement {kva} kVA",
+    "records.caption":
+      "Le pic, c'est la plus forte puissance appelée sur la journée (SMAXSN). Tant qu'il reste sous 100 %, votre abonnement tient la charge.",
+    "expl.sinsts": "La puissance appelée en ce moment (VA) — ce que surveille votre disjoncteur.",
+    "expl.injected":
+      "La puissance que votre installation renvoie au réseau en ce moment (production solaire…).",
+    "expl.tempo_hero":
+      "La couleur Tempo décide du prix du kWh : bleu = pas cher, blanc = moyen, rouge = cher. La couleur de demain est annoncée vers 10 h 40.",
+    "expl.energy_today":
+      "Ce que le compteur a ajouté à l'index depuis minuit (Aujourd'hui) et depuis le 1er du mois (Ce mois).",
+    "expl.power_vs_yesterday":
+      "Aujourd'hui (trait plein) contre hier (pointillé), heure par heure — pour voir si la journée démarre plus fort que d'habitude.",
+    "expl.load_curve":
+      "La « courbe de charge » (CCASN) : la moyenne calculée toutes les 30 minutes par le compteur — celle qu'Enedis enregistre.",
+    "expl.current":
+      "Le courant (ampères) qui traverse votre installation — le pendant « physique » de la puissance.",
+    "expl.voltage":
+      "La tension livrée par le réseau : autour de 230 V en temps normal (la norme tolère de 207 à 253 V).",
+    "expl.records_power":
+      "Vos pointes de puissance et la tension moyenne — comparez SMAXSN à PCOUP pour savoir si votre abonnement est bien taillé.",
+    "expl.daily_bars_tempo":
+      "Chaque barre = un jour, découpée par couleur et période : votre consommation en heures creuses et pleines de chaque couleur Tempo. Boutons 7j / 30j / 90j pour zoomer.",
+    "expl.daily_bars_hchp":
+      "Chaque barre = un jour, découpée par période : heures creuses (moins chères) et heures pleines. Boutons 7j / 30j / 90j pour zoomer.",
+    "expl.daily_bars_base": "Chaque barre = un jour de consommation. Boutons 7j / 30j / 90j pour zoomer.",
+    "expl.monthly_bars": "Chaque barre = un mois. Idéal pour comparer d'une facture à l'autre.",
+    "expl.cost":
+      "Une estimation, pas une facture : l'énergie de chaque période × vos prix configurés, plus l'abonnement.",
+    "warn.missing_card_mod":
+      "- **card-mod** — accents de couleur et animations ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin))",
+
+    "group.identity": "Identité",
+    "group.contract": "Contrat",
+    "group.supplier_index": "Index fournisseur",
+    "group.distributor_index": "Index distributeur",
+    "group.producer": "Production",
+    "group.stge": "STGE — registre de statuts",
+    "group.records": "Records & pointe mobile",
+    "group.messages": "Messages",
+    "group.diagnostics": "Diagnostics",
+
+    "row.pmax_day": "Max du jour",
+    "row.pmax_yesterday": "Max de la veille",
+    "row.mean_voltage": "Tension moyenne",
+    "row.cutoff_power": "Puissance de coupure",
+    "row.ngtf": "Calendrier fournisseur",
+    "row.ltarf": "Période tarifaire en cours",
+    "row.ntarf": "Index tarifaire en cours",
+    "row.date": "Horodate compteur",
+    "row.east": "Index total",
+    "row.eait": "Index injecté",
+    "row.sinsti": "Puissance injectée",
+
+    "warn.title": "⚠️ ZLinky One",
+    "warn.missing_cards_intro":
+      "Certaines cartes optionnelles ne sont pas installées ; des cartes natives (moins riches) sont utilisées à la place :",
+    "warn.missing_mini_graph":
+      "- **mini-graph-card** — sparklines avancées ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin))",
+    "warn.missing_plotly":
+      "- **Plotly Graph Card** — courbes de charge et barres d'énergie empilées, carte de coût ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
+    "warn.missing_mushroom":
+      "- **Mushroom** — cartes Tempo / identité du compteur plus élégantes ([installer via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=piitaya&repository=lovelace-mushroom&category=plugin))",
+    "warn.missing_entities": "Entités manquantes",
+    "warn.missing_entities_intro":
+      "Ces mesures TIC n'ont pas été trouvées sur votre ZLinky (filtrées par le tarif, `tic_command_whitelist`, ou pas encore remontées) :",
+    "warn.no_device_title": "## Aucun ZLinky détecté",
+    "warn.no_device_body":
+      "ZLinky One a cherché dans le registre des appareils un appareil dont le fabricant est **LiXee** " +
+      "(ou dont le modèle contient « ZLinky ») avec au moins une entité active — sans succès.\n\n" +
+      "1. Vérifiez que votre ZLinky est bien appairé dans **zigbee2mqtt** ;\n" +
+      "2. ou indiquez l'appareil manuellement :\n\n" +
+      "```yaml\nstrategy:\n  type: custom:zlinky\n  device_id: <id de l'appareil>\n```",
+    "warn.historique_title": "## Mode TIC « historique » détecté",
+    "warn.historique_body":
+      "Votre ZLinky est en mode TIC **historique** ; ce dashboard requiert le mode **standard**.\n\n" +
+      "Passez l'option `linky_mode` à `standard` dans les réglages de l'appareil côté zigbee2mqtt " +
+      "(⚠️ les entités seront renommées — pensez à adapter vos automatisations), puis rechargez ce dashboard.",
+    "warn.multi_device":
+      "Plusieurs appareils LiXee actifs ont été trouvés ; celui qui possède le plus d'entités actives a été retenu. " +
+      "Pour en choisir un autre, ajoutez `device_id:` à la configuration de la stratégie. Candidats : {list}",
+    "warn.unknown_option": "Option de configuration inconnue : {list}",
+    "warn.bad_option": "Options ignorées (valeur invalide) : {list}",
+    "warn.bad_prices": "Option `prices` mal formée (valeurs non numériques) : {list} — cartes de coût désactivées.",
+    "warn.cost_needs_plotly": "La carte « Coût mensuel estimé » nécessite Plotly Graph Card.",
+    "warn.cost_needs_stats":
+      "La carte « Coût mensuel estimé » nécessite que tous les index EASF concernés disposent de statistiques long terme " +
+      "(`state_class: total_increasing`) — vérifiez que le `recorder` n'exclut pas ces entités.",
+    "warn.prices_tariff_mismatch":
+      "Les prix configurés ne correspondent pas au tarif détecté (`{tariff}`) — carte de coût non émise. " +
+      "En TEMPO, renseignez `prices.tempo.*` ; en HC/HP, `prices.hc`/`prices.hp` ; en BASE, `prices.base`.",
+    "warn.pinned_no_entities_title": "## Appareil sans entité active",
+    "warn.pinned_no_entities_body":
+      "L'appareil épinglé `{id}` n'a **aucune entité active** — c'est probablement l'ancien appairage **ZHA** " +
+      "désactivé du même compteur (ou son entrée de configuration est désactivée).\n\n" +
+      "Retirez `device_id:` pour laisser l'auto-découverte choisir, ou épinglez un candidat actif : {list}",
+    "warn.bad_device_id_title": "## `device_id` introuvable",
+    "warn.bad_device_id_body":
+      "Aucun appareil `{id}` dans le registre — vérifiez la valeur (faute de frappe ?).\n\n" +
+      "Candidats LiXee actifs détectés : {list}",
+    "warn.none": "aucun",
+
+    "diag.title": "💡 Diagnostics",
+    "diag.precision":
+      "- Les index EASF semblent arrondis à l'entier : passez l'option z2m `kWh_precision` à **3** pour des deltas quotidiens précis.",
+    "diag.poll":
+      "- Les valeurs « polled » (STGE, RELAIS, LTARF…) sont rafraîchies toutes les `measurement_poll_interval` secondes (600 s par défaut).",
+    "diag.missing": "- Propriétés attendues mais absentes : {list} (tarif filtré ou `tic_command_whitelist`).",
+
+    "stge.contact_sec": "Contact sec",
+    "stge.open": "ouvert",
+    "stge.closed": "fermé",
+    "stge.cutoff": "Organe de coupure",
+    "stge.cutoff_labels":
+      "['fermé','ouvert (surpuissance)','ouvert (surtension)','ouvert (délestage)','ouvert (ordre CPL/Euridis)','ouvert (surchauffe, courant fort)','ouvert (surchauffe, courant faible)','?']",
+    "stge.cache_bornes": "Cache-bornes distributeur",
+    "stge.overvoltage_row": "Surtension (une des phases)",
+    "stge.overpower_row": "Dépassement de la puissance de référence",
+    "stge.bool_labels": "['non','oui']",
+    "stge.overvoltage": "⚠️ Surtension sur une des phases",
+    "stge.overpower": "⚠️ Dépassement de la puissance de référence",
+    "stge.clock_degraded": "🕒 Horloge du compteur en mode dégradé",
+    "stge.terminal_open": "🔧 Cache-bornes distributeur ouvert",
+    "stge.producer": "Fonctionnement",
+    "stge.producer_labels": "['consommateur','producteur']",
+    "stge.energy_dir": "Sens de l'énergie active",
+    "stge.energy_dir_labels": "['positive','négative']",
+    "stge.supplier_tariff": "Index tarif fournisseur",
+    "stge.distributor_tariff": "Index tarif distributeur",
+    "stge.clock": "Horloge",
+    "stge.clock_labels": "['correcte','dégradée']",
+    "stge.tic_mode": "Sortie TIC",
+    "stge.tic_labels": "['historique','standard']",
+    "stge.euridis": "Sortie Euridis",
+    "stge.euridis_labels": "['désactivée','activée sans sécurité','?','activée avec sécurité']",
+    "stge.cpl": "Statut CPL",
+    "stge.cpl_labels": "['New/Unlock','New/Lock','Registered','?']",
+    "stge.cpl_sync": "Synchro CPL",
+    "stge.cpl_sync_labels": "['non synchronisé','synchronisé']",
+    "stge.tempo_today": "Couleur Tempo du jour",
+    "stge.tempo_tomorrow": "Couleur Tempo de demain",
+    "stge.peak_notice": "Préavis pointe mobile",
+    "stge.peak": "Pointe mobile",
+    "stge.peak_labels": "['aucun','PM1','PM2','PM3']",
+    "stge.raw": "STGE brut",
+
+    "relay.assign":
+      "['Eau chaude','Chauffage principal','Chauffage secondaire','Climatisation / PAC','Recharge VE','Stockage / injection','Non affecté','Non affecté']",
+    "relay.title": "Relais",
+    "relay.closed": "Fermé",
+    "relay.open": "Ouvert",
+  },
+  en: {
+    "view.overview": "Overview",
+    "view.power": "Power",
+    "view.phases": "Phases",
+    "view.energy": "Energy",
+    "view.details": "Meter",
+    "view.setup": "Setup",
+
+    "card.instant_power": "Instantaneous power",
+    "card.today": "Today",
+    "card.this_month": "This month",
+    "card.daily_energy_7d": "Daily energy (7 d)",
+    "card.meter_state": "Meter health",
+    "card.relays": "Virtual relays",
+    "card.injected_24h": "Injected power (24 h)",
+    "card.injected_today": "Injected today",
+    "card.power_today_vs_yesterday": "Power — today vs yesterday",
+    "card.yesterday": "Yesterday",
+    "card.load_curve": "Load curve (30-min average, W)",
+    "card.current_24h": "Current (24 h)",
+    "card.voltage_24h": "Voltage (24 h)",
+    "card.records": "Records",
+    "card.voltage_by_phase": "Voltage per phase",
+    "card.current_by_phase": "Current per phase",
+    "card.power_by_phase": "Apparent power per phase (balance)",
+    "card.records_by_phase": "Records per phase",
+    "card.daily_energy": "Daily consumption",
+    "card.monthly_energy": "Monthly consumption",
+    "card.monthly_cost": "Estimated monthly cost",
+    "card.total": "Total",
+
+    "trace.today": "Today",
+    "trace.yesterday": "Yesterday",
+    "trace.total": "Total",
+
+    "tariff.hc": "Off-peak hours",
+    "tariff.hp": "Peak hours",
+    "tariff.base": "Consumption",
+    "tariff.current_index": "Active index",
+    "tariff.contract": "Contract",
+    "tariff.today": "Today",
+    "tariff.tomorrow": "Tomorrow",
+    "tempo.hc_bleu": "Blue off-peak",
+    "tempo.hp_bleu": "Blue peak",
+    "tempo.hc_blanc": "White off-peak",
+    "tempo.hp_blanc": "White peak",
+    "tempo.hc_rouge": "Red off-peak",
+    "tempo.hp_rouge": "Red peak",
+
+    "hero.tomorrow_unknown": "not announced yet (published around 10:40)",
+    "hero.today_unknown": "unavailable",
+    "hero.in": "in",
+    "hero.at": "at",
+    "group.identity_card": "Meter identity card",
+    "group.tempo_cycle": "My Tempo cycle",
+    "group.prices": "My prices",
+    "id.prm": "PRM — Delivery point",
+    "expl.prm": "The unique 14-digit identifier of your delivery point — the number a supplier asks for when taking over your contract.",
+    "id.adsc": "ADSC — Serial number",
+    "expl.adsc": "The Linky meter's serial number, engraved on its front face.",
+    "id.vtic": "VTIC — TIC version",
+    "expl.vtic": "The version of the customer tele-information stream the meter emits (2 = current standard TIC).",
+    "id.pref": "PREF — Subscribed power",
+    "expl.pref": "The apparent power of your contract: exceeding it for long eventually trips the meter.",
+    "id.pcoup": "PCOUP — Cut-off power",
+    "expl.pcoup": "The threshold above which the meter actually cuts power (usually equal to the subscribed power).",
+    "id.relais": "RELAIS — Virtual relays",
+    "expl.relais": "The state of the meter's 8 controllable virtual relays (water heater, heating…).",
+    "id.east": "EAST — Total index",
+    "expl.east": "The total energy drawn since commissioning — the index your supplier bills.",
+    "cycle.bleu": "Blue days",
+    "cycle.blanc": "White days",
+    "cycle.rouge": "Red days",
+    "cycle.days_placed": "days placed",
+    "cycle.days": "day(s)",
+    "cycle.reset": "Next reset",
+    "cycle.reset_expl": "The day counters restart from zero at the beginning of the Tempo cycle (September 1st).",
+    "price.current": "current",
+    "price.period": "Period",
+    "price.kwh": "Price (€/kWh)",
+    "price.subscription": "Subscription (€/month)",
+    "records.explain": "SMAXSN is today's power peak (SMAXSN-1: yesterday's). Compared with your subscribed power, it tells whether your contract is well sized.",
+    "records.of_pref": "of the subscribed power",
+
+    // v1.2 — section headings, records row, explanation captions
+    "head.tariff": "My tariff",
+    "head.live": "My power",
+    "head.records": "My records",
+
+    // v1.3 — sections layout, heading badges, Conso live, STGE chips
+    "head.live_now": "Live",
+    "head.phases_live": "Live consumption per phase",
+    "head.per_phase": "Per phase",
+    "head.records_phase": "Records per phase",
+    "badge.subscription": "Contract",
+    "badge.index": "Meter index",
+    "card.power_total_24h": "Total power (24 h)",
+    "card.conso_live": "Live consumption (6 h)",
+    "trace.sinsts": "Apparent power",
+    "trace.ccasn": "30-min average load",
+    "trace.phase": "Phase {n}",
+    "power.share": "{pct} % of your {kva} kVA contract · {margin} VA headroom",
+    "power.over": "{pct} % — {over} VA over the contract",
+    "power.no_pref": "Instantaneous apparent power",
+    "expl.power_total":
+      "Your apparent power over 24 h, coloured against your contract: green = comfortable, orange = above 60 %, red = close to a trip (85 %). The centre figure is the current value.",
+    "expl.conso_live":
+      "Two traces over 6 h: the instantaneous apparent power (VA, read every 15 min) and the 30-minute average load (W) as your supplier sees it. Hover the points to read values.",
+    "expl.conso_live_tri":
+      "Total power and each phase over 6 h. Very different traces mean an imbalance: move big appliances between phases.",
+    "expl.meter_chips":
+      "The day-to-day states decoded from the meter's status register. The full table lives in the Details tab.",
+    "chip.cutoff_labels":
+      "['Breaker closed','Cut-off: over-power','Cut-off: over-voltage','Cut-off: load shedding','Cut-off: PLC / Euridis order','Cut-off: overheating (high current)','Cut-off: overheating (low current)','Cut-off: unknown cause']",
+    "chip.cutoff_short": "Breaker",
+    "chip.overpower_ok": "Power within contract",
+    "chip.overpower_alert": "Power over contract",
+    "chip.overpower_short": "Power",
+    "chip.overvoltage_ok": "Voltage normal",
+    "chip.overvoltage_alert": "Over-voltage on a phase",
+    "chip.overvoltage_short": "Voltage",
+    "chip.cover_ok": "Terminal cover closed",
+    "chip.cover_alert": "Terminal cover open",
+    "chip.cover_short": "Terminal cover",
+    "chip.clock_ok": "Clock on time",
+    "chip.clock_alert": "Clock degraded",
+    "chip.clock_short": "Clock",
+    "chip.consumer": "Consumer",
+    "chip.producer": "Producer",
+    "chip.producer_injecting": "Producer · injecting now",
+    "chip.mode_short": "Mode",
+    "chip.peak_none": "No mobile peak",
+    "chip.peak_notice": "Mobile peak notice PM{pm}",
+    "chip.peak_active": "Mobile peak PM{pm} active",
+    "chip.peak_short": "Mobile peak",
+    "chip.unknown": "state unknown",
+    "chip.unknown_all": "Meter state unknown — STGE register unavailable",
+    "chip.relays_none": "8 virtual relays — none active",
+    "chip.relays_closed": "Closed relays: {list}",
+    "chip.relays_short": "Relays",
+    "head.energy": "My energy",
+    "head.meter": "My meter",
+    "head.grid_quality": "Grid quality",
+    "head.day_by_day": "Day by day",
+    "head.month_by_month": "Month by month",
+    "head.cost": "The cost",
+    "card.load_curve_human": "Average consumption per half-hour",
+    "records.peak_today": "Today's peak",
+    "records.peak_yesterday": "Yesterday's peak",
+    "records.of_sub": "of your {kva} kVA subscription",
+    "records.caption":
+      "The peak is the highest power drawn over the day (SMAXSN). As long as it stays under 100 %, your subscription can take the load.",
+    "expl.sinsts": "The power you are drawing right now (VA) — what your breaker watches.",
+    "expl.injected":
+      "The power your installation is feeding back to the grid right now (solar production…).",
+    "expl.tempo_hero":
+      "The Tempo colour sets the kWh price: blue = cheap, white = medium, red = expensive. Tomorrow's colour is announced around 10:40.",
+    "expl.energy_today":
+      "What the meter added to the index since midnight (Today) and since the 1st of the month (This month).",
+    "expl.power_vs_yesterday":
+      "Today (solid line) versus yesterday (dotted), hour by hour — to see whether the day is starting heavier than usual.",
+    "expl.load_curve":
+      "The \"load curve\" (CCASN): the average the meter computes every 30 minutes — the one Enedis records.",
+    "expl.current":
+      "The current (amps) flowing through your installation — the \"physical\" side of power.",
+    "expl.voltage":
+      "The voltage delivered by the grid: around 230 V normally (the standard allows 207 to 253 V).",
+    "expl.records_power":
+      "Your power peaks and the mean voltage — compare SMAXSN with PCOUP to see whether your subscription is well sized.",
+    "expl.daily_bars_tempo":
+      "Each bar = one day, split by colour and period: your off-peak and peak consumption for each Tempo colour. Use the 7d / 30d / 90d buttons to zoom.",
+    "expl.daily_bars_hchp":
+      "Each bar = one day, split by period: off-peak (cheaper) and peak hours. Use the 7d / 30d / 90d buttons to zoom.",
+    "expl.daily_bars_base": "Each bar = one day of consumption. Use the 7d / 30d / 90d buttons to zoom.",
+    "expl.monthly_bars": "Each bar = one month. Ideal for comparing bill to bill.",
+    "expl.cost":
+      "An estimate, not a bill: each period's energy × your configured prices, plus the subscription.",
+    "warn.missing_card_mod":
+      "- **card-mod** — colour accents and animations ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin))",
+
+    "group.identity": "Identity",
+    "group.contract": "Contract",
+    "group.supplier_index": "Supplier indexes",
+    "group.distributor_index": "Distributor indexes",
+    "group.producer": "Production",
+    "group.stge": "STGE — status register",
+    "group.records": "Records & mobile peak",
+    "group.messages": "Messages",
+    "group.diagnostics": "Diagnostics",
+
+    "row.pmax_day": "Today's max",
+    "row.pmax_yesterday": "Yesterday's max",
+    "row.mean_voltage": "Mean voltage",
+    "row.cutoff_power": "Cut-off power",
+    "row.ngtf": "Supplier calendar",
+    "row.ltarf": "Current tariff period",
+    "row.ntarf": "Current tariff index",
+    "row.date": "Meter timestamp",
+    "row.east": "Total index",
+    "row.eait": "Injected index",
+    "row.sinsti": "Injected power",
+
+    "warn.title": "⚠️ ZLinky One",
+    "warn.missing_cards_intro":
+      "Some optional cards are not installed; built-in (less rich) cards are used instead:",
+    "warn.missing_mini_graph":
+      "- **mini-graph-card** — advanced sparklines ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin))",
+    "warn.missing_plotly":
+      "- **Plotly Graph Card** — load curves, stacked energy bars, cost card ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=dbuezas&repository=lovelace-plotly-graph-card&category=plugin))",
+    "warn.missing_mushroom":
+      "- **Mushroom** — nicer Tempo / meter-identity cards ([install via HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=piitaya&repository=lovelace-mushroom&category=plugin))",
+    "warn.missing_entities": "Missing entities",
+    "warn.missing_entities_intro":
+      "These TIC measures were not found on your ZLinky (filtered by tariff, `tic_command_whitelist`, or not reported yet):",
+    "warn.no_device_title": "## No ZLinky detected",
+    "warn.no_device_body":
+      "ZLinky One searched the device registry for a device whose manufacturer is **LiXee** " +
+      "(or whose model contains \"ZLinky\") with at least one enabled entity — none was found.\n\n" +
+      "1. Check that your ZLinky is paired in **zigbee2mqtt**;\n" +
+      "2. or point the strategy at a device manually:\n\n" +
+      "```yaml\nstrategy:\n  type: custom:zlinky\n  device_id: <device id>\n```",
+    "warn.historique_title": "## TIC \"historique\" mode detected",
+    "warn.historique_body":
+      "Your ZLinky runs in TIC **historique** mode; this dashboard requires **standard** mode.\n\n" +
+      "Set the `linky_mode` option to `standard` in the device settings on the zigbee2mqtt side " +
+      "(⚠️ entities will be renamed — adapt your automations), then reload this dashboard.",
+    "warn.multi_device":
+      "Several active LiXee devices were found; the one with the most enabled entities was used. " +
+      "To pick another, add `device_id:` to the strategy configuration. Candidates: {list}",
+    "warn.unknown_option": "Unknown configuration option: {list}",
+    "warn.bad_option": "Options ignored (invalid value): {list}",
+    "warn.bad_prices": "Malformed `prices` option (non-numeric values): {list} — cost cards disabled.",
+    "warn.cost_needs_plotly": "The \"Estimated monthly cost\" card requires Plotly Graph Card.",
+    "warn.cost_needs_stats":
+      "The \"Estimated monthly cost\" card requires long-term statistics (`state_class: total_increasing`) " +
+      "on every priced EASF index — check that the `recorder` does not exclude those entities.",
+    "warn.prices_tariff_mismatch":
+      "The configured prices do not match the detected tariff (`{tariff}`) — cost card not emitted. " +
+      "For TEMPO set `prices.tempo.*`; for HC/HP set `prices.hc`/`prices.hp`; for BASE set `prices.base`.",
+    "warn.pinned_no_entities_title": "## Device has no enabled entities",
+    "warn.pinned_no_entities_body":
+      "The pinned device `{id}` has **no enabled entity** — most likely the stale, disabled **ZHA** pairing of the " +
+      "same meter (or its config entry is disabled).\n\n" +
+      "Remove `device_id:` to let auto-discovery choose, or pin an active candidate: {list}",
+    "warn.bad_device_id_title": "## `device_id` not found",
+    "warn.bad_device_id_body":
+      "No device `{id}` exists in the registry — check the value (typo?).\n\n" +
+      "Active LiXee candidates detected: {list}",
+    "warn.none": "none",
+
+    "diag.title": "💡 Diagnostics",
+    "diag.precision":
+      "- EASF indexes look integer-rounded: set the z2m option `kWh_precision` to **3** for accurate daily deltas.",
+    "diag.poll":
+      "- \"Polled\" values (STGE, RELAIS, LTARF…) refresh every `measurement_poll_interval` seconds (default 600 s).",
+    "diag.missing": "- Expected but absent properties: {list} (tariff filtering or `tic_command_whitelist`).",
+
+    "stge.contact_sec": "Dry contact",
+    "stge.open": "open",
+    "stge.closed": "closed",
+    "stge.cutoff": "Breaker (organe de coupure)",
+    "stge.cutoff_labels":
+      "['closed','open (over-power)','open (over-voltage)','open (load shedding)','open (CPL/Euridis order)','open (overheat, high current)','open (overheat, low current)','?']",
+    "stge.cache_bornes": "Distributor terminal cover",
+    "stge.overvoltage_row": "Over-voltage (any phase)",
+    "stge.overpower_row": "Reference power exceeded",
+    "stge.bool_labels": "['no','yes']",
+    "stge.overvoltage": "⚠️ Over-voltage on one phase",
+    "stge.overpower": "⚠️ Reference power exceeded",
+    "stge.clock_degraded": "🕒 Meter clock in degraded mode",
+    "stge.terminal_open": "🔧 Distributor terminal cover open",
+    "stge.producer": "Operating mode",
+    "stge.producer_labels": "['consumer','producer']",
+    "stge.energy_dir": "Active energy direction",
+    "stge.energy_dir_labels": "['positive','negative']",
+    "stge.supplier_tariff": "Supplier tariff index",
+    "stge.distributor_tariff": "Distributor tariff index",
+    "stge.clock": "Clock",
+    "stge.clock_labels": "['correct','degraded']",
+    "stge.tic_mode": "TIC output",
+    "stge.tic_labels": "['historique','standard']",
+    "stge.euridis": "Euridis output",
+    "stge.euridis_labels": "['disabled','enabled without security','?','enabled with security']",
+    "stge.cpl": "PLC (CPL) status",
+    "stge.cpl_labels": "['New/Unlock','New/Lock','Registered','?']",
+    "stge.cpl_sync": "PLC sync",
+    "stge.cpl_sync_labels": "['not synchronized','synchronized']",
+    "stge.tempo_today": "Tempo color today",
+    "stge.tempo_tomorrow": "Tempo color tomorrow",
+    "stge.peak_notice": "Mobile peak notice",
+    "stge.peak": "Mobile peak",
+    "stge.peak_labels": "['none','PM1','PM2','PM3']",
+    "stge.raw": "Raw STGE",
+
+    "relay.assign":
+      "['Water heater','Main heating','Secondary heating','AC / heat pump','EV charging','Storage / injection','Unassigned','Unassigned']",
+    "relay.title": "Relay",
+    "relay.closed": "Closed",
+    "relay.open": "Open",
+  },
+};
+
+export function makeT(lang) {
+  const dict = I18N[lang] || I18N.fr;
+  return (key, subs) => {
+    let s = dict[key] ?? I18N.fr[key] ?? key;
+    if (subs) for (const [k, v] of Object.entries(subs)) s = s.split(`{${k}}`).join(String(v));
+    return s;
+  };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 2 — property table
+ *
+ * Canonical name = z2m property (research-zlinky-tic.md §3–5, from lixee.ts).
+ * `aliases` = additional keys observed in the wild:
+ *   - Ground truth (live HA 2026.2.3 + current z2m): entity_ids AND unique_id
+ *     keys use the lower-cased TIC LABEL for many exposes (sensor.x_sinsts,
+ *     unique_id "<ieee>_EAST_zigbee2mqtt") while others keep the z2m property
+ *     (sensor.x_current_tarif, unique_id "<ieee>_current_tarif_zigbee2mqtt").
+ *   Both spellings are therefore accepted, normalized (lowercase, non-alnum
+ *   collapsed to "_") and matched (a) exactly against the unique_id key —
+ *   PRIMARY, rename-proof — then (b) as entity_id suffixes (longest-first,
+ *   claim set, per DESIGN.md §3.2 to avoid apparent_power⊂total_apparent_power
+ *   style mis-binds).
+ * ════════════════════════════════════════════════════════════════════════ */
+
+function P(prop, aliases, opts = {}) {
+  return { prop, aliases: [prop, ...aliases], phase: opts.phase || "both", producer: !!opts.producer };
+}
+
+export const PROPERTIES = [
+  // ---- shared (mono + tri), standard mode ----
+  P("current_summ_delivered", ["east"]),                      // EAST — total index kWh
+  P("current_summ_received", ["eait"], { producer: true }),   // EAIT
+  P("current_tier1_summ_delivered", ["easf01"]),
+  P("current_tier2_summ_delivered", ["easf02"]),
+  P("current_tier3_summ_delivered", ["easf03"]),
+  P("current_tier4_summ_delivered", ["easf04"]),
+  P("current_tier5_summ_delivered", ["easf05"]),
+  P("current_tier6_summ_delivered", ["easf06"]),
+  P("current_tier7_summ_delivered", ["easf07"]),
+  P("current_tier8_summ_delivered", ["easf08"]),
+  P("current_tier9_summ_delivered", ["easf09"]),
+  P("current_tier10_summ_delivered", ["easf10"]),
+  P("active_energy_out_d01", ["easd01"]),
+  P("active_energy_out_d02", ["easd02"]),
+  P("active_energy_out_d03", ["easd03"]),
+  P("active_energy_out_d04", ["easd04"]),
+  P("meter_serial_number", ["adsc"]),
+  P("site_id", ["prm"]),
+  P("available_power", ["pref"]),                             // kVA
+  P("power_threshold", ["pcoup"]),                            // kVA
+  P("software_revision", ["vtic"]),
+  P("active_power", ["ccasn"]),                               // CCASN — load curve point n (W)
+  P("active_power_ph_b", ["ccasn_1"]),                        // CCASN-1 — point n-1, NOT phase-2 power (research §9.3)
+  P("rms_voltage", ["urms1"]),
+  P("average_rms_voltage_meas_period", ["umoy1"]),
+  P("rms_current", ["irms1"]),
+  P("total_reactive_power", ["erq1"], { producer: true }),
+  P("reactive_power", ["erq2"], { producer: true }),
+  P("reactive_power_ph_b", ["erq3"], { producer: true }),
+  P("reactive_power_ph_c", ["erq4"], { producer: true }),
+  P("injected_v_a", ["sinsti"], { producer: true }),
+  P("injected_v_a_max_n", ["smaxin"], { producer: true }),
+  P("injected_v_a_max_n1", ["smaxin_1"], { producer: true }),
+  P("injected_active_load_n", ["ccain"], { producer: true }),
+  P("injected_active_load_n1", ["ccain_1"], { producer: true }),
+  P("current_date", ["date"]),
+  P("current_index_tarif", ["ntarf"]),
+  P("current_price", ["ltarf"]),
+  P("current_tarif", ["ngtf"]),
+  P("status_register", ["stge"]),
+  P("relais", []),
+  P("message1", ["msg1"]),
+  P("message2", ["msg2"]),
+  P("days_number_current_calendar", ["njourf"]),
+  P("days_number_next_calendar", ["njourf_1"]),
+  P("days_profile_current_calendar", ["pjourf_1"]),           // labels look swapped vs properties: verbatim converter behavior
+  P("days_profile_next_calendar", ["ppointe1"]),
+  P("start_mobile_point1", ["dpm1"]),
+  P("start_mobile_point2", ["dpm2"]),
+  P("start_mobile_point3", ["dpm3"]),
+  P("stop_mobile_point1", ["fpm1"]),
+  P("stop_mobile_point2", ["fpm2"]),
+  P("stop_mobile_point3", ["fpm3"]),
+  // ---- mono (labels SINSTS / SMAXSN / SMAXSN-1); the smaxsn1* aliases are the
+  //      tri LABEL spellings of the same z2m property (SMAXSN1 -> active_power_max)
+  P("apparent_power", ["sinsts"], { phase: "mono" }),         // SINSTS mono; SINSTS1 in tri property-naming
+  P("active_power_max", ["smaxsn", "smaxsn1"], { phase: "mono" }),
+  P("drawn_v_a_max_n1", ["smaxsn_1", "smaxsn1_1"], { phase: "mono" }),
+  // ---- tri only ----
+  P("total_apparent_power", [], { phase: "tri" }),            // SINSTS (total) in tri property-naming
+  P("apparent_power_ph_a", ["sinsts1"], { phase: "tri" }),    // SINSTS1 label-naming only (no z2m property of this name)
+  P("apparent_power_ph_b", ["sinsts2"], { phase: "tri" }),
+  P("apparent_power_ph_c", ["sinsts3"], { phase: "tri" }),
+  P("active_power_max_ph_b", ["smaxsn2"], { phase: "tri" }),
+  P("active_power_max_ph_c", ["smaxsn3"], { phase: "tri" }),
+  P("drawn_v_a_max_n1_p2", ["smaxsn2_1"], { phase: "tri" }),
+  P("drawn_v_a_max_n1_p3", ["smaxsn3_1"], { phase: "tri" }),
+  P("rms_voltage_ph_b", ["urms2"], { phase: "tri" }),
+  P("rms_voltage_ph_c", ["urms3"], { phase: "tri" }),
+  P("rms_current_ph_b", ["irms2"], { phase: "tri" }),
+  P("rms_current_ph_c", ["irms3"], { phase: "tri" }),
+  P("average_rms_voltage_measure_period_ph_b", ["umoy2"], { phase: "tri" }), // "measure" (not "meas") — verbatim lixee.ts
+  P("average_rms_voltage_meas_period_ph_c", ["umoy3"], { phase: "tri" }),
+];
+
+/** Normalize a unique_id key / alias: lowercase, every non-alnum run -> "_". */
+export function normalizeKey(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+// alias (normalized) -> canonical property; built once.
+const ALIAS_TO_PROP = (() => {
+  const m = new Map();
+  for (const p of PROPERTIES) for (const a of p.aliases) m.set(normalizeKey(a), p.prop);
+  return m;
+})();
+
+// All (alias, prop) pairs sorted longest-alias-first, for suffix matching.
+const SUFFIX_ALIASES = (() => {
+  const list = [];
+  for (const p of PROPERTIES) for (const a of p.aliases) list.push({ alias: normalizeKey(a), prop: p.prop });
+  list.sort((a, b) => b.alias.length - a.alias.length);
+  return list;
+})();
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 3 — discovery (device registry + unique_id mapping + detections)
+ * ════════════════════════════════════════════════════════════════════════ */
+
+/** Extract the property key from a z2m MQTT-discovery unique_id.
+ *  Verified live format (gap G2 resolved): "<ieee>_<KEY>_zigbee2mqtt",
+ *  e.g. "0x00158d0000c0ffee_EASF01_zigbee2mqtt". Returns null for other
+ *  formats (ZHA unique_ids look like "00:15:8d:..-1-1794-.." and won't match).
+ */
+export function parseUniqueId(uniqueId) {
+  const m = /^(0x[0-9a-f]{16})_(.+?)_zigbee2mqtt$/i.exec(String(uniqueId || ""));
+  if (!m) return null;
+  return { ieee: m[1].toLowerCase(), key: normalizeKey(m[2]) };
+}
+
+/** Find the ZLinky device. The real-world hazard is the "disabled ZHA twin"
+ *  (gap G8): a stale ZHA registration of the same meter can coexist with the
+ *  active z2m one, with (today) every entity disabled_by=config_entry. Ranking
+ *  by enabled-entity count DESCENDING (id as tie-break) both skips an
+ *  all-disabled twin and keeps preferring the fully-populated z2m device even
+ *  if the user re-enables a single stray ZHA diagnostic entity — filtering
+ *  on enabledCount>0 then sorting by id alone would flip to the twin.
+ *  Always returns the ranked `candidates` list, even when device_id is pinned
+ *  (so failure messages can list the active alternatives).
+ */
+export function findZlinkyDevice(devices, entities, options = {}) {
+  const enabledCount = (d) =>
+    entities.filter((e) => e.device_id === d.id && !e.disabled_by).length;
+
+  const looksZlinky = (d) =>
+    d.manufacturer === "LiXee" ||
+    (d.model_id === "ZLinky_TIC") ||
+    ((d.model ?? "").includes("ZLinky"));
+  const active = devices.filter(looksZlinky).filter((d) => enabledCount(d) > 0);
+  active.sort(
+    (a, b) => enabledCount(b) - enabledCount(a) || String(a.id).localeCompare(String(b.id))
+  );
+  const candidates = active.map((d) => d.id);
+
+  if (options.device_id) {
+    return { device: devices.find((d) => d.id === options.device_id) ?? null, candidates, pinned: true };
+  }
+  return { device: active[0] ?? null, candidates, pinned: false };
+}
+
+/** Entity-id shape guard — every id we interpolate into Jinja single quotes
+ *  must match this (an apostrophe or Jinja braces in a user-supplied override
+ *  would otherwise break/inject into the generated templates).
+ */
+export const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+/** Map z2m properties -> entity_ids for one device.
+ *  Pass A (PRIMARY, ground truth G2): exact match on the unique_id key —
+ *  survives user entity_id renames.
+ *  Pass B (fallback, DESIGN.md §3.2): entity_id suffix match, longest alias
+ *  first with a claim set (avoids reactive_power claiming total_reactive_power
+ *  etc.).
+ *  Pass C (tertiary, ground truth G2): original_name carries the TIC label on
+ *  many exposes (NGTF, ADSC, PRM…) — covers renamed entities on HA versions
+ *  whose entity_registry/list response omits unique_id.
+ *  User overrides (options.entities) always win (entity-id-shaped values only;
+ *  malformed ones are ignored and reported by validateOptions).
+ */
+export function mapEntities(deviceEntities, options = {}) {
+  const map = {};
+  const claimed = new Set();
+
+  // Pass A — unique_id key
+  for (const e of deviceEntities) {
+    const parsed = parseUniqueId(e.unique_id);
+    if (!parsed) continue;
+    const prop = ALIAS_TO_PROP.get(parsed.key);
+    if (prop && !map[prop]) {
+      map[prop] = e.entity_id;
+      claimed.add(e.entity_id);
+    }
+  }
+
+  // Pass B — entity_id suffix, longest-first
+  for (const { alias, prop } of SUFFIX_ALIASES) {
+    if (map[prop]) continue;
+    const hit = deviceEntities.find(
+      (e) => !claimed.has(e.entity_id) && e.entity_id.endsWith("_" + alias)
+    );
+    if (hit) {
+      map[prop] = hit.entity_id;
+      claimed.add(hit.entity_id);
+    }
+  }
+
+  // Pass C — original_name TIC label (renamed entity_id AND no unique_id)
+  for (const e of deviceEntities) {
+    if (claimed.has(e.entity_id) || !e.original_name) continue;
+    const prop = ALIAS_TO_PROP.get(normalizeKey(e.original_name));
+    if (prop && !map[prop]) {
+      map[prop] = e.entity_id;
+      claimed.add(e.entity_id);
+    }
+  }
+
+  // User overrides
+  if (options.entities && typeof options.entities === "object") {
+    for (const [prop, eid] of Object.entries(options.entities)) {
+      if (typeof eid === "string" && ENTITY_ID_RE.test(eid)) map[prop] = eid;
+    }
+  }
+  return map;
+}
+
+const KNOWN_TARIFFS = new Set(["base", "hchp", "hchp+", "tempo"]);
+
+/** Tariff detection: NGTF, then LTARF, then non-zero-EASF heuristic (DESIGN §3.3).
+ *  A forced options.tariff is honored only when it is a known value — an
+ *  unknown string (tariff: banana) would otherwise silently fall through every
+ *  switch(d.tariff) default and render a BASE-style dashboard; validateOptions
+ *  emits the warning, detection proceeds as "auto".
+ */
+export function detectTariff(hass, map, options = {}) {
+  if (options.tariff && options.tariff !== "auto" && KNOWN_TARIFFS.has(options.tariff)) {
+    return options.tariff;
+  }
+  const st = (eid) => (eid && hass.states[eid] ? String(hass.states[eid].state) : "");
+  const ngtf = st(map.current_tarif).toUpperCase();
+  if (ngtf.includes("TEMPO")) return "tempo";
+  if (ngtf.includes("SUPER CREUSES")) return "hchp+";
+  if (ngtf.includes("PLEINE") && ngtf.includes("CREUSE")) return "hchp";
+  if (ngtf.includes("BASE")) return "base";
+  const ltarf = st(map.current_price).toUpperCase();
+  if (/BLEU|BLANC|ROUGE/.test(ltarf)) return "tempo";
+  // singular AND plural spellings ("HEURE CREUSE" / "HEURES CREUSES") are seen in the wild
+  if (/HEURES? (CREUSES?|PLEINES?)|^HC\b|^HP\b/.test(ltarf)) return "hchp";
+  if (ltarf.trim() === "BASE") return "base";
+  const nz = (n) => parseFloat(st(map[`current_tier${n}_summ_delivered`])) > 0;
+  // TEMPO is the only common contract using EASF05/06; EASF01-04 alone can be
+  // ZEN Flex or SEM WE (research-zlinky-tic §tariff-exclusions) -> "unknown".
+  if (nz(5) || nz(6)) return "tempo";
+  if (nz(3) || nz(4)) return "unknown";
+  if (nz(2)) return "hchp";
+  if (nz(1)) return "base";
+  return "unknown";
+}
+
+/** Resolve instantaneous-VA entities, handling both naming schemes in tri:
+ *  - property naming: total = total_apparent_power, phase1 = apparent_power (SINSTS1)
+ *  - label naming:    total = "sinsts" (lands in apparent_power), phase1 = "sinsts1"
+ */
+export function resolvePowerEntities(map, isTri) {
+  if (!isTri) return { total: map.apparent_power ?? null, phases: [] };
+  const p1Label = map.apparent_power_ph_a ?? null; // SINSTS1 (label scheme only)
+  if (map.total_apparent_power) {
+    return {
+      total: map.total_apparent_power,
+      phases: [p1Label ?? map.apparent_power ?? null, map.apparent_power_ph_b ?? null, map.apparent_power_ph_c ?? null],
+    };
+  }
+  if (p1Label) {
+    // label scheme: SINSTS is the tri TOTAL when SINSTS1 exists separately
+    return {
+      total: map.apparent_power ?? null,
+      phases: [p1Label, map.apparent_power_ph_b ?? null, map.apparent_power_ph_c ?? null],
+    };
+  }
+  // best effort (property scheme without total exposed)
+  return {
+    total: map.apparent_power ?? null,
+    phases: [map.apparent_power ?? null, map.apparent_power_ph_b ?? null, map.apparent_power_ph_c ?? null],
+  };
+}
+
+/* ── v1.1: RTE Tempo companion-integration discovery (hekmon/rtetempo) ─────
+ * The integration's entity prefix derives from the config-entry title (default
+ * "rte_tempo"); it is user-configurable via options.rte_tempo_prefix.
+ * Presence = at least couleur_actuelle AND prochaine_couleur exist in
+ * hass.states. When present it becomes the Tempo source of truth (colors
+ * today/tomorrow, live HC/HP + next switch, cycle counters); the STGE decode
+ * stays available as fallback and cross-check.
+ */
+export const RTE_PREFIX_RE = /^[a-z0-9_]+$/;
+
+export function discoverRteTempo(hass, options = {}) {
+  const prefix =
+    typeof options.rte_tempo_prefix === "string" && RTE_PREFIX_RE.test(options.rte_tempo_prefix)
+      ? options.rte_tempo_prefix
+      : "rte_tempo";
+  const pick = (eid) => (hass.states && hass.states[eid] ? eid : null);
+  const entities = {
+    couleur: pick(`sensor.${prefix}_couleur_actuelle`),
+    couleurVisuel: pick(`sensor.${prefix}_couleur_actuelle_visuel`),
+    prochaine: pick(`sensor.${prefix}_prochaine_couleur`),
+    prochaineVisuel: pick(`sensor.${prefix}_prochaine_couleur_visuel`),
+    prochaineChangement: pick(`sensor.${prefix}_prochaine_couleur_changement`),
+    hc: pick(`binary_sensor.${prefix}_heures_creuses`),
+    hcChangement: pick(`sensor.${prefix}_heures_creuses_changement`),
+    joursPlaces: {
+      bleu: pick(`sensor.${prefix}_cycle_jours_deja_places_bleu`),
+      blanc: pick(`sensor.${prefix}_cycle_jours_deja_places_blanc`),
+      rouge: pick(`sensor.${prefix}_cycle_jours_deja_places_rouge`),
+    },
+    // NOTE: the cycle_jours_restants_* sensors are deliberately NOT resolved:
+    // no card consumes them (the cycle cards show jours_deja_places / quota),
+    // and the live integration reports negative values (e.g. -1) that must
+    // never render. Keeping them out also keeps the serialized discovery blob
+    // (embedded in every nested view-strategy config) smaller.
+    reinit: pick(`sensor.${prefix}_cycle_prochaine_reinitialisation`),
+    calendar: pick(`calendar.${prefix}_calendrier`),
+  };
+  return { present: !!(entities.couleur && entities.prochaine), prefix, entities };
+}
+
+const HISTORIQUE_SUFFIX_RE =
+  /_(warn_d_p_s|adps|tomorrow_color|demain|schedule_h_p_h_c|hhphc|active_register_tier_delivered|ptec)$/;
+
+/** Full discovery. Returns a plain, JSON-serializable DiscoveryResult. */
+export async function discover(hass, options = {}) {
+  let devices = [];
+  let entities = [];
+  try {
+    [devices, entities] = await Promise.all([
+      hass.callWS({ type: "config/device_registry/list" }),
+      hass.callWS({ type: "config/entity_registry/list" }),
+    ]);
+  } catch (err) {
+    // Registry unavailable (very old HA / test env): fall back to cached maps.
+    devices = Object.values(hass.devices ?? {});
+    entities = Object.values(hass.entities ?? {});
+  }
+
+  const { device, candidates, pinned } = findZlinkyDevice(devices, entities, options);
+  if (!device) {
+    // reason distinguishes "nothing paired" from "device_id typo" (pinned id
+    // that matches no registry device) for a non-misleading setup message.
+    return {
+      found: false,
+      reason: pinned ? "bad_device_id" : "no_device",
+      pinnedId: pinned ? String(options.device_id) : undefined,
+      candidates, map: {}, missing: [],
+    };
+  }
+
+  let deviceEntities = entities.filter((e) => e.device_id === device.id && !e.disabled_by);
+  if (!deviceEntities.length) {
+    // A pinned (or degenerate) device whose entities are ALL disabled — the
+    // real ZHA-twin case (G8). Without this gate we would emit a full 4-view
+    // dashboard whose only content is "missing entities" cards.
+    return {
+      found: false,
+      reason: "no_enabled_entities",
+      pinnedId: String(device.id),
+      candidates, map: {}, missing: [],
+    };
+  }
+
+  // HA's entity_registry/list response is only verified to carry unique_id on
+  // recent HA (checked live on 2026.2.3); older cores may return the partial
+  // dict without it. If NO entity of this device has a parseable z2m
+  // unique_id, fetch the extended entries (which always carry unique_id) and
+  // merge — keeps Pass A (rename-proof matching) alive at the 2024.11 floor.
+  if (!deviceEntities.some((e) => parseUniqueId(e.unique_id))) {
+    try {
+      const extended = await hass.callWS({
+        type: "config/entity_registry/get_entries",
+        entity_ids: deviceEntities.map((e) => e.entity_id),
+      });
+      const byId = Array.isArray(extended)
+        ? Object.fromEntries(extended.filter(Boolean).map((x) => [x.entity_id, x]))
+        : (extended || {});
+      deviceEntities = deviceEntities.map((e) =>
+        byId[e.entity_id] && byId[e.entity_id].unique_id
+          ? { ...e, unique_id: byId[e.entity_id].unique_id }
+          : e
+      );
+    } catch (err) {
+      // Command unavailable: Pass B (suffix) + Pass C (original_name) still apply.
+    }
+  }
+
+  const map = mapEntities(deviceEntities, options);
+  const has = (p) => !!map[p];
+
+  // TIC mode sanity: standard-only markers vs historique-only ones.
+  // VTIC (software_revision) is also standard-only — used as an extra marker
+  // per ground truth ("standard-mode check via VTIC").
+  const isStandard =
+    has("site_id") || has("current_price") || has("status_register") || has("software_revision");
+  const isHistorique =
+    !isStandard && deviceEntities.some((e) => HISTORIQUE_SUFFIX_RE.test(e.entity_id));
+
+  let isTri =
+    has("rms_voltage_ph_b") || has("total_apparent_power") ||
+    has("apparent_power_ph_b") || has("apparent_power_ph_a") || has("rms_current_ph_b");
+  if (options.phases === "mono") isTri = false;
+  if (options.phases === "tri") isTri = true;
+
+  const isProducer = has("current_summ_received") || has("injected_v_a");
+  const tariff = detectTariff(hass, map, options);
+  const power = resolvePowerEntities(map, isTri);
+
+  const prefState = map.available_power ? hass.states[map.available_power] : null;
+  const prefKVA = prefState ? parseFloat(prefState.state) : NaN;
+  const prefVA = Number.isFinite(prefKVA) && prefKVA > 0 ? prefKVA * 1000 : null;
+
+  // Properties we expected for this install shape but did not find (per-view
+  // "missing entities" cards).
+  const expected = ["apparent_power", "current_summ_delivered", "rms_voltage", "rms_current",
+    "current_price", "current_tarif", "status_register", "available_power"];
+  if (isTri) expected.push("rms_voltage_ph_b", "rms_voltage_ph_c");
+  const missing = expected.filter((p) => !map[p] && !(isTri && p === "apparent_power" && power.total));
+
+  return {
+    found: true,
+    device_id: device.id,
+    device_name: device.name_by_user || device.name || "",
+    candidates,
+    pinned,
+    map,
+    rte: discoverRteTempo(hass, options),
+    isStandard,
+    isHistorique,
+    isTri,
+    isProducer,
+    tariff,
+    prefVA,
+    powerEntity: power.total,
+    phasePowerEntities: power.phases,
+    missing,
+  };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 4 — optional-card dependency detection (bounded wait)
+ * ════════════════════════════════════════════════════════════════════════ */
+
+export async function waitForElement(tag, timeout = 2500) {
+  if (typeof customElements === "undefined") return false;
+  if (customElements.get(tag)) return true;
+  return Promise.race([
+    customElements.whenDefined(tag).then(() => true),
+    new Promise((res) => setTimeout(() => res(false), timeout)),
+  ]);
+}
+
+/** Resolve dependency booleans. Hard rule (DESIGN §3.5): NEVER emit a
+ *  custom:X card when X is absent — use_*: true cannot force an absent element
+ *  (a red "custom element doesn't exist" card would read as our bug); what it
+ *  DOES do is extend the detection wait to 10 s (vs 2.5 s default) for
+ *  slow-loading resources. dep_wait_ms overrides both.
+ */
+export async function detectDeps(options = {}) {
+  const base = Number.isFinite(options.dep_wait_ms) ? options.dep_wait_ms : 2500;
+  const wants = (v) => v === undefined || v === "auto" || v === true;
+  const waitFor = (v) =>
+    v === true && !Number.isFinite(options.dep_wait_ms) ? Math.max(base, 10000) : base;
+  const [mg, pl, mu, cm] = await Promise.all([
+    wants(options.use_mini_graph)
+      ? waitForElement("mini-graph-card", waitFor(options.use_mini_graph)) : false,
+    wants(options.use_plotly)
+      ? waitForElement("plotly-graph", waitFor(options.use_plotly)) : false,
+    wants(options.use_mushroom)
+      ? waitForElement("mushroom-template-card", waitFor(options.use_mushroom)) : false,
+    // v1.2: card-mod DOES register a real custom element
+    // (customElements.define("card-mod", CardMod) in src/card-mod.ts) — probed
+    // exactly like the other deps; never rely on window.cardMod (doesn't exist).
+    // whenDefined inside waitForElement already covers late loading.
+    wants(options.use_card_mod)
+      ? waitForElement("card-mod", waitFor(options.use_card_mod)) : false,
+  ]);
+  return {
+    miniGraph: options.use_mini_graph === false ? false : mg,
+    plotly: options.use_plotly === false ? false : pl,
+    mushroom: options.use_mushroom === false ? false : mu,
+    cardMod: options.use_card_mod === false ? false : cm,
+  };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 5 — small helpers + option validation
+ * ════════════════════════════════════════════════════════════════════════ */
+
+function stateClassOf(hass, eid) {
+  return (eid && hass.states[eid] && hass.states[eid].attributes
+    ? hass.states[eid].attributes.state_class
+    : undefined) || null;
+}
+/** True when the entity produces SUM-capable long-term statistics. Every
+ *  consumer of this guard emits statistic:'sum' (Plotly) or stat_type:'change'
+ *  (statistic / statistics-graph cards), which need total/total_increasing —
+ *  a mere 'measurement' state_class would pass a truthy check yet return an
+ *  empty statistics series (empty card).
+ */
+function hasLongTermStats(hass, eid) {
+  const sc = stateClassOf(hass, eid);
+  return sc === "total" || sc === "total_increasing";
+}
+function stateOf(hass, eid) {
+  return eid && hass.states[eid] ? hass.states[eid].state : undefined;
+}
+
+const KNOWN_OPTIONS = new Set([
+  "type", "device_id", "entities", "language", "tariff", "phases",
+  "use_mini_graph", "use_plotly", "use_mushroom", "use_card_mod", "gauge_max", "tempo_entity", "prices",
+  "rte_tempo_prefix", "views", "title", "use_sections", "dep_wait_ms",
+  // internal plumbing keys on nested view-strategy configs:
+  "discovery", "deps", "options",
+]);
+
+export function validateOptions(options, t) {
+  const warnings = [];
+  const unknown = Object.keys(options || {}).filter((k) => !KNOWN_OPTIONS.has(k));
+  if (unknown.length) warnings.push(t("warn.unknown_option", { list: unknown.join(", ") }));
+
+  // Invalid VALUES on known options: warn once, the consumers ignore them.
+  const invalid = [];
+  if (options.tariff !== undefined && options.tariff !== "auto" && !KNOWN_TARIFFS.has(options.tariff)) {
+    invalid.push("`tariff: " + String(options.tariff) + "`");
+  }
+  if (options.gauge_max !== undefined &&
+      !(Number.isFinite(Number(options.gauge_max)) && Number(options.gauge_max) > 0)) {
+    invalid.push("`gauge_max`");
+  }
+  if (options.dep_wait_ms !== undefined && !Number.isFinite(Number(options.dep_wait_ms))) {
+    invalid.push("`dep_wait_ms`");
+  }
+  if (options.tempo_entity !== undefined &&
+      !(typeof options.tempo_entity === "string" && ENTITY_ID_RE.test(options.tempo_entity))) {
+    invalid.push("`tempo_entity`");
+  }
+  // v1.1: rte_tempo_prefix must be entity-id-fragment shaped — it is
+  // interpolated into entity ids AND Jinja single quotes (injection guard,
+  // same rationale as ENTITY_ID_RE); discoverRteTempo falls back to "rte_tempo".
+  if (options.rte_tempo_prefix !== undefined &&
+      !(typeof options.rte_tempo_prefix === "string" && RTE_PREFIX_RE.test(options.rte_tempo_prefix))) {
+    invalid.push("`rte_tempo_prefix`");
+  }
+  // v1.1: use_mushroom is auto|true|false like the other use_* switches.
+  if (options.use_mushroom !== undefined && ![true, false, "auto"].includes(options.use_mushroom)) {
+    invalid.push("`use_mushroom`");
+  }
+  // v1.2: use_card_mod, same auto|true|false contract.
+  if (options.use_card_mod !== undefined && ![true, false, "auto"].includes(options.use_card_mod)) {
+    invalid.push("`use_card_mod`");
+  }
+  if (options.entities && typeof options.entities === "object") {
+    for (const [prop, eid] of Object.entries(options.entities)) {
+      if (!(typeof eid === "string" && ENTITY_ID_RE.test(eid))) invalid.push(`\`entities.${prop}\``);
+    }
+  }
+  if (invalid.length) warnings.push(t("warn.bad_option", { list: invalid.join(", ") }));
+
+  const bad = [];
+  const p = options.prices;
+  if (p && typeof p === "object") {
+    for (const [k, v] of Object.entries(p)) {
+      if (k === "tempo" && v && typeof v === "object") {
+        for (const [tk, tv] of Object.entries(v)) if (!Number.isFinite(Number(tv))) bad.push(`tempo.${tk}`);
+      } else if (!Number.isFinite(Number(v))) bad.push(k);
+    }
+  } else if (p !== undefined && p !== null) {
+    bad.push("prices");
+  }
+  if (bad.length) warnings.push(t("warn.bad_prices", { list: bad.join(", ") }));
+  return { warnings, pricesValid: bad.length === 0 && !!p };
+}
+
+/** Shared per-view context resolution; each view strategy is standalone-capable:
+ *  when no discovery blob was passed (user embedded custom:zlinky-power in
+ *  their own dashboard), it runs discovery + dep detection itself.
+ */
+async function getContext(config, hass) {
+  const options = config?.options ?? config ?? {}; // config may be null when invoked standalone
+  config = config ?? {};
+  let discovery = config.discovery;
+  let deps = config.deps ?? (discovery ? discovery.deps : undefined);
+  if (!discovery) discovery = await discover(hass, options);
+  if (!deps) deps = await detectDeps(options);
+  const lang = options.language === "en" ? "en" : "fr";
+  const t = makeT(lang);
+  return { options, discovery, deps, hass, t };
+}
+
+/* ── v1.3 layout: sections by default ─────────────────────────────────────
+ * B1 (brief): masonry redistributes the `## heading` markdown cards away from
+ * their group, so "Mon énergie"/"Mon compteur" looked empty and captions
+ * floated alone. The dashboard now emits the `sections` layout by default
+ * (HA >= 2024.11 floor for grid_options / heading badges); `use_sections:
+ * false` keeps the masonry layout for older HA — WITHOUT heading markdown and
+ * WITHOUT grid_options (masonry ignores them).
+ */
+
+/** Default grid_options per card type (sections layout only, §0.2).
+ *  Builder-provided grid_options always win. Types listed as "element
+ *  defaults" in the spec (statistic, tile, entities, other mushroom cards,
+ *  stacks) get `{columns: "full"}` which matches their native full-width
+ *  rendering and keeps every non-heading card self-describing (§5 #13). */
+function defaultGridOptions(card) {
+  const type = card.type || "";
+  if (type === "gauge") return { columns: 6, rows: 4 };
+  if (type === "markdown") return { columns: "full", rows: "auto" };
+  return { columns: "full" };
+}
+
+const gridCard = (card) =>
+  card.type === "heading" || card.grid_options
+    ? card
+    : { ...card, grid_options: defaultGridOptions(card) };
+
+/** Row flattening (sections only): a top-level horizontal-stack with 2–4
+ *  children, or a `type: grid` with `square: false` and an integer `columns`,
+ *  is replaced by its children, each given `grid_options.columns = 12 / n`
+ *  (merged UNDER the child's own grid_options). Masonry keeps the stacks. */
+function sectionCards(card) {
+  const kids = Array.isArray(card.cards) ? card.cards.filter(Boolean) : [];
+  let n = 0;
+  if (card.type === "horizontal-stack" && kids.length >= 2 && kids.length <= 4) n = kids.length;
+  else if (card.type === "grid" && card.square === false && Number.isInteger(card.columns) && card.columns >= 2 && card.columns <= 4) n = card.columns;
+  if (!n) return [gridCard(card)];
+  return kids.map((k) => ({ ...k, grid_options: { columns: 12 / n, ...(k.grid_options || {}) } }));
+}
+
+function stripGridOptions(card) {
+  if (!card || typeof card !== "object") return card;
+  const { grid_options, ...rest } = card;
+  if (Array.isArray(rest.cards)) rest.cards = rest.cards.map(stripGridOptions);
+  return rest;
+}
+
+/** Heading card for a group (HA `heading` card, heading_style title, icon,
+ *  optional native `badges` — HA >= 2024.10). Badges omitted when empty. */
+function headingCard(g) {
+  const card = { type: "heading", heading: g.heading, heading_style: "title" };
+  if (g.icon) card.icon = g.icon;
+  const badges = (g.badges || []).filter(Boolean);
+  if (badges.length) card.badges = badges;
+  return card;
+}
+
+/** Wrap cards into a view config.
+ *
+ *  Accepts a flat card array or an array of GROUPS
+ *  `{heading?, icon?, badges?, column_span?, cards}` (a heading-less group
+ *  carries warnings/leftovers). Empty groups are dropped, so no section is
+ *  ever emitted without cards and no heading without following cards.
+ *
+ *  Sections (default): `{type: "sections", max_columns: 3, sections: [...]}`,
+ *  one `type: grid` section per group (heading card first, `column_span`
+ *  passed through), rows flattened and grid_options defaults applied.
+ *  Masonry (`use_sections: false`): the concatenated cards, headings dropped,
+ *  grid_options stripped.
+ */
+function wrapView(cardsOrGroups, options) {
+  const useSections = options.use_sections !== false;
+  const items = (cardsOrGroups || []).filter(Boolean);
+  const isGroups = items.length > 0 && items.every((g) => !g.type && Array.isArray(g.cards));
+  const groups = (isGroups ? items : [{ cards: items }])
+    .map((g) => ({ ...g, cards: g.cards.filter(Boolean) }))
+    .filter((g) => g.cards.length);
+  if (!useSections) {
+    const cards = [];
+    for (const g of groups) cards.push(...g.cards.map(stripGridOptions));
+    return { cards };
+  }
+  return {
+    type: "sections",
+    max_columns: 3,
+    sections: groups.map((g) => {
+      const section = { type: "grid" };
+      if (g.column_span) section.column_span = g.column_span;
+      const cards = g.heading ? [headingCard(g)] : [];
+      for (const c of g.cards) cards.push(...sectionCards(c));
+      section.cards = cards;
+      return section;
+    }),
+  };
+}
+
+/* ── v1.2 card-mod helpers ────────────────────────────────────────────────
+ * Hard invariant: when deps.cardMod is false the serialized view JSON must
+ * contain no "card_mod" key anywhere — every styled builder goes through
+ * withCardMod. Styles use ONLY catalog-verified syntax: top-level ha-card /
+ * ha-state-icon / ha-markdown selectors (all in the card's first shadow root,
+ * no `$` shadow chains), self-contained @keyframes, CSS variables, and only
+ * theme tokens (mushroom --rgb-* with Material fallback triplets, HA
+ * --secondary-text-color).
+ */
+const withCardMod = (deps, card, style) =>
+  card && deps.cardMod ? { ...card, card_mod: { style } } : card;
+
+/** Reusable explanation caption under a non-mushroom card (the "explanation
+ *  everywhere" vehicle). card-mod strips the card chrome (font-size/color
+ *  inherit through the ha-markdown shadow root — no `$` needed); fallback
+ *  without card-mod = a plain italic markdown card.
+ */
+function captionCard(ctx, text) {
+  const card = { type: "markdown", content: ctx.deps.cardMod ? `💡 ${text}` : `*💡 ${text}*` };
+  return withCardMod(ctx.deps, card, `
+ha-card {
+  background: none;
+  box-shadow: none;
+  border: none;
+  padding: 0 4px;
+  font-size: 12.5px;
+  color: var(--secondary-text-color);
+}
+ha-markdown {
+  /* hui-markdown-card pads its inner ha-markdown ~16px in the same shadow
+     root; without this the caption keeps full card padding. !important
+     beats the card's own shadow stylesheet. */
+  padding: 0 4px !important;
+}`);
+}
+
+/** [card, caption] pair — caption only when the card itself is emitted. */
+const withCaption = (ctx, card, text) => (card ? [card, captionCard(ctx, text)] : []);
+
+/** Tempo accent card_mod style (Jinja): left border + soft gradient in
+ *  today's Tempo color. Blanc uses the GREY accent on purpose — a white
+ *  border is invisible on a light theme (R3).
+ *  Source is either an RTE couleur sensor ("bleu"/"blanc"/"rouge") or LTARF
+ *  ("HP BLEU"…, fromLtarf = true).
+ */
+function tempoAccentCardModStyle(eid, fromLtarf = false) {
+  const set = fromLtarf
+    ? `{% set l = states('${eid}') | upper %}`
+    : `{% set c = states('${eid}') | lower %}`;
+  const is = (color) => (fromLtarf ? `'${color.toUpperCase()}' in l` : `c == '${color}'`);
+  return `
+ha-card {
+  ${set}
+  {% if ${is("bleu")} %}--zl-accent: var(--rgb-blue, 33,150,243);
+  {% elif ${is("blanc")} %}--zl-accent: var(--rgb-grey, 158,158,158);
+  {% elif ${is("rouge")} %}--zl-accent: var(--rgb-red, 244,67,54);
+  {% else %}--zl-accent: var(--rgb-disabled, 189,189,189);{% endif %}
+  border-left: 4px solid rgb(var(--zl-accent));
+  background: linear-gradient(135deg, rgba(var(--zl-accent), 0.12), transparent 60%);
+}`;
+}
+
+/* v1.3 palette (§0.4) — readable on light AND dark themes:
+ *   total / SINSTS        #d35400 (burnt orange)
+ *   CCASN / second line   #1a8f55 (green)
+ *   phases 1 / 2 / 3      #4a7fc1 / #1a8f55 / #8e5ac8
+ *   ramp ok / warn / crit #1a8f55 / #d35400 / #d64533 */
+const COLOR_TOTAL = "#d35400";
+const COLOR_SECOND = "#1a8f55";
+const RAMP = { ok: "#1a8f55", warn: "#d35400", crit: "#d64533" };
+const PHASE_COLORS = ["#4a7fc1", "#1a8f55", "#8e5ac8"]; // L1, L2, L3
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 6 — STGE Jinja generators
+ *
+ * Bit layout per Enedis-NOI-CPT_54E / lixee.ts stge breakout (lines 311-449),
+ * gap G3: jour = bits 24-25, demain = bits 26-27. Verified against the live
+ * value "013A4401": (v>>24)&3 = 1 = BLEU while LTARF was "HP BLEU" (jour ✓)
+ * and (v>>26)&3 = 0 = non annoncé — consistent. Jinja lacks bit-shift
+ * operators, so bits are extracted with // 2**N % 2**W (DESIGN §4.1).
+ * State is plain hex WITHOUT 0x prefix -> int(base=16).
+ * ════════════════════════════════════════════════════════════════════════ */
+
+/** Shared STGE prelude. default=-1 (NOT 0): an unavailable / unknown /
+ *  non-hex state must never decode as an all-OK 0x00000000 — every consumer
+ *  gates on `stge < 0` (the overview chips, the Details table, the tariff
+ *  badge). Python semantics: -1 // 2**n == -1 and -1 % 4 == 3, so a field
+ *  read on an unguarded -1 would index "ROUGE" — hence the guards. */
+function stgeSet(entityId) {
+  return `{% set stge = states('${entityId}') | int(base=16, default=-1) %}`;
+}
+const STGE_BIT = (n) => `(stge // ${2 ** n}) % 2`;
+const STGE_FIELD = (n, w) => `(stge // ${2 ** n}) % ${2 ** w}`;
+
+/** Overview "Tarif / Tempo" markdown (Jinja = live updates).
+ *  v1.1: skipTempo drops the STGE J/J+1 lines when the RTE Tempo hero already
+ *  shows them (the contract/index info line is kept).
+ */
+function tariffBadgeJinja(ctx, skipTempo = false) {
+  const { discovery: d, options, t } = ctx;
+  const m = d.map;
+  // Only an entity-id-shaped tempo_entity may be interpolated into the Jinja
+  // single quotes (an apostrophe would break the template; validateOptions warns).
+  const tempoEntity =
+    typeof options.tempo_entity === "string" && ENTITY_ID_RE.test(options.tempo_entity)
+      ? options.tempo_entity
+      : null;
+  if (!m.current_price && !m.current_tarif && !(d.tariff === "tempo" && tempoEntity)) return null;
+  const lines = [];
+  if (m.current_price) lines.push(`## {{ states('${m.current_price}') }}`);
+  else if (m.current_tarif) lines.push(`## {{ states('${m.current_tarif}') }}`);
+  if (!skipTempo && d.tariff === "tempo" && (m.status_register || tempoEntity)) {
+    const parts = [];
+    if (m.status_register) {
+      lines.push(stgeSet(m.status_register));
+      lines.push(`{% set tempo = ['⚫ ?', '🔵 BLEU', '⚪ BLANC', '🔴 ROUGE'] %}`);
+      parts.push(`${t("tariff.today")} : **{{ tempo[${STGE_FIELD(24, 2)} if stge >= 0 else 0] }}**`);
+    }
+    // "Demain": prefer the configured rtetempo/ha_tempo entity — it needs no
+    // STGE at all (STGE tempo_demain is often UNDEF, and STGE itself can be
+    // filtered by tic_command_whitelist — precisely what tempo_entity is for).
+    if (tempoEntity) {
+      parts.push(`${t("tariff.tomorrow")} : **{{ states('${tempoEntity}') }}**`);
+    } else if (m.status_register) {
+      parts.push(`${t("tariff.tomorrow")} : **{{ tempo[${STGE_FIELD(26, 2)} if stge >= 0 else 0] }}**`);
+    }
+    if (parts.length) lines.push(parts.join(" — "));
+  }
+  const info = [];
+  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} : n°{{ states('${m.current_index_tarif}') }}`);
+  if (m.current_tarif) {
+    let c = `${t("tariff.contract")} : {{ states('${m.current_tarif}') }}`;
+    // is_number guard: PREF 'unavailable' (meter offline) must not render
+    // "(unavailable kVA)" verbatim — drop the suffix instead.
+    if (m.available_power) {
+      c += `{% if states('${m.available_power}') | is_number %} ({{ states('${m.available_power}') }} kVA){% endif %}`;
+    }
+    info.push(c);
+  }
+  if (info.length) lines.push("", info.join(" — "));
+  const card = { type: "markdown", content: lines.join("\n") };
+  // v1.2: STGE-only tempo fallback (no RTE hero, skipTempo false) carries the
+  // today-color accent itself, color source = LTARF. Jinja budget: this is
+  // the overview's accent style #1 (the RTE hero has its own when present).
+  if (!skipTempo && d.tariff === "tempo" && m.current_price) {
+    return withCardMod(ctx.deps, card, tempoAccentCardModStyle(m.current_price, true));
+  }
+  return card;
+}
+
+/* ── v1.1 "Contrat & Tempo" builders ──────────────────────────────────────
+ * Mushroom (lovelace-mushroom) is an OPTIONAL dependency detected like the
+ * others (customElements 'mushroom-template-card', bounded wait). Hard rule
+ * unchanged: never emit a custom:mushroom-* card when the element is absent —
+ * every builder below carries a built-in (tile/markdown) fallback.
+ */
+
+/** Tempo word ("Bleu"/"Blanc"/"Rouge") -> mushroom icon_color, as Jinja.
+ *  Blanc = 'grey' on purpose (mushroom 'white' renders rgb(var(--rgb-white))
+ *  on a 20 % white shape — invisible on a light theme), same choice as the
+ *  card_mod accent (R3); unknown = 'disabled' so it stays distinct. */
+const tempoColorJinjaFromEntity = (eid) =>
+  `{% set c = states('${eid}') | lower %}{{ 'blue' if c == 'bleu' else 'grey' if c == 'blanc' else 'red' if c == 'rouge' else 'disabled' }}`;
+
+/** LTARF ("HP BLEU"…) -> mushroom icon_color, as Jinja (STGE-less cross-check). */
+const tempoColorJinjaFromLtarf = (eid) =>
+  `{% set l = states('${eid}') | upper %}{{ 'blue' if 'BLEU' in l else 'grey' if 'BLANC' in l else 'red' if 'ROUGE' in l else 'disabled' }}`;
+
+const TEMPO_KNOWN_JINJA = `['bleu', 'blanc', 'rouge']`;
+
+/** Overview Tempo hero row (tempo tariff + RTE Tempo present only):
+ *  Aujourd'hui + Demain color cards and a live HC/HP chip with the next
+ *  switch time. Mushroom template cards when available; markdown + tile
+ *  fallback otherwise. Returns an array of cards or null.
+ */
+function tempoHeroCards(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  const rte = d.rte;
+  if (d.tariff !== "tempo" || !rte || !rte.present) return null;
+  const e = rte.entities;
+  const cards = [];
+  if (deps.mushroom) {
+    // Same unknown-guard as the "Demain" card: on HA restart / RTE API outage
+    // couleur_actuelle is 'unknown'/'unavailable' and must not render verbatim.
+    const todayVal = e.couleurVisuel
+      ? `{{ states('${e.couleurVisuel}') }} {{ states('${e.couleur}') }}`
+      : `{{ states('${e.couleur}') }}`;
+    const secToday =
+      `{% if states('${e.couleur}') | lower in ${TEMPO_KNOWN_JINJA} %}${todayVal}` +
+      `{% else %}${t("hero.today_unknown")}{% endif %}`;
+    const tomorrowVal = e.prochaineVisuel
+      ? `{{ states('${e.prochaineVisuel}') }} {{ states('${e.prochaine}') }}`
+      : `{{ states('${e.prochaine}') }}`;
+    const today = {
+      type: "custom:mushroom-template-card",
+      entity: e.couleur,
+      primary: t("tariff.today"),
+      secondary: secToday,
+      icon: "mdi:lightning-bolt",
+      icon_color: tempoColorJinjaFromEntity(e.couleur),
+      tap_action: { action: "more-info" },
+    };
+    const tomorrow = {
+      type: "custom:mushroom-template-card",
+      entity: e.prochaine,
+      primary: t("tariff.tomorrow"),
+      secondary:
+        `{% if states('${e.prochaine}') | lower in ${TEMPO_KNOWN_JINJA} %}${tomorrowVal}` +
+        `{% else %}${t("hero.tomorrow_unknown")}{% endif %}`,
+      icon: "mdi:calendar",
+      icon_color: tempoColorJinjaFromEntity(e.prochaine),
+      // badge only while RTE has not published tomorrow's color yet (~10:40)
+      badge_icon: `{% if states('${e.prochaine}') | lower not in ${TEMPO_KNOWN_JINJA} %}mdi:help{% endif %}`,
+      badge_color: "grey",
+      tap_action: { action: "more-info" },
+    };
+    // v1.2: today's Tempo color as a card accent — on "Aujourd'hui" ONLY
+    // (tomorrow stays plain — restraint). Jinja card_mod style #1 of the
+    // overview budget (R2).
+    cards.push({
+      type: "horizontal-stack",
+      cards: [withCardMod(deps, today, tempoAccentCardModStyle(e.couleur)), tomorrow],
+    });
+    if (e.hc) {
+      const other = `{{ '${t("tariff.hp")}' if is_state('${e.hc}', 'on') else '${t("tariff.hc")}' }}`;
+      cards.push({
+        type: "custom:mushroom-template-card",
+        entity: e.hc,
+        primary: `{{ '${t("tariff.hc")}' if is_state('${e.hc}', 'on') else '${t("tariff.hp")}' }}`,
+        // absolute local time, not time_until(): HA renders time_until in
+        // English only ("2 hours"), which reads wrong on a French dashboard.
+        secondary: e.hcChangement
+          ? `{% set nxt = states('${e.hcChangement}') | as_datetime %}` +
+            `{% if nxt %}→ ${other} ${t("hero.at")} {{ (nxt | as_local).strftime('%H:%M') }}{% endif %}`
+          : "",
+        icon: `{{ 'mdi:weather-night' if is_state('${e.hc}', 'on') else 'mdi:weather-sunny' }}`,
+        icon_color: `{{ 'teal' if is_state('${e.hc}', 'on') else 'amber' }}`,
+        tap_action: { action: "more-info" },
+      });
+    }
+    return cards;
+  }
+  // Fallback (mushroom absent): live markdown + a tile chip for HC/HP.
+  const lines = [];
+  const vToday = e.couleurVisuel ? `{{ states('${e.couleurVisuel}') }} ` : "";
+  lines.push(
+    `## ${t("tariff.today")} : {% if states('${e.couleur}') | lower in ${TEMPO_KNOWN_JINJA} %}` +
+    `${vToday}**{{ states('${e.couleur}') }}**{% else %}${t("hero.today_unknown")}{% endif %}`
+  );
+  const vTom = e.prochaineVisuel ? `{{ states('${e.prochaineVisuel}') }} ` : "";
+  lines.push(
+    `${t("tariff.tomorrow")} : {% if states('${e.prochaine}') | lower in ${TEMPO_KNOWN_JINJA} %}` +
+    `${vTom}**{{ states('${e.prochaine}') }}**{% else %}${t("hero.tomorrow_unknown")}{% endif %}`
+  );
+  if (e.hc) {
+    let l = `{{ '${t("tariff.hc")}' if is_state('${e.hc}', 'on') else '${t("tariff.hp")}' }}`;
+    if (e.hcChangement) {
+      l +=
+        `{% set nxt = states('${e.hcChangement}') | as_datetime %}{% if nxt %} — ` +
+        `→ {{ '${t("tariff.hp")}' if is_state('${e.hc}', 'on') else '${t("tariff.hc")}' }} ` +
+        `${t("hero.at")} {{ (nxt | as_local).strftime('%H:%M') }}{% endif %}`;
+    }
+    lines.push("", l);
+  }
+  cards.push({ type: "markdown", content: lines.join("\n") });
+  if (e.hc) {
+    cards.push({ type: "tile", entity: e.hc, name: `${t("tariff.hc")} / ${t("tariff.hp")}`, color: "teal" });
+  }
+  return cards;
+}
+
+/** Mushroom restyle of the tariff badge (LTARF primary, contract info
+ *  secondary, tariff-aware icon color). Null when no LTARF/NGTF resolved.
+ */
+function mushroomContractCard(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  // Self-guard like every other mushroom-emitting builder — call sites also
+  // guard, but the invariant (never emit custom:mushroom-* when the element
+  // is absent) must not depend on them.
+  if (!deps.mushroom) return null;
+  const m = d.map;
+  const eid = m.current_price ?? m.current_tarif;
+  if (!eid) return null;
+  const info = [];
+  if (m.current_tarif) {
+    let c = `${t("tariff.contract")} : {{ states('${m.current_tarif}') }}`;
+    // is_number guard: PREF 'unavailable' (meter offline) must not render
+    // "(unavailable kVA)" verbatim — drop the suffix instead.
+    if (m.available_power) {
+      c += `{% if states('${m.available_power}') | is_number %} ({{ states('${m.available_power}') }} kVA){% endif %}`;
+    }
+    info.push(c);
+  }
+  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} n°{{ states('${m.current_index_tarif}') }}`);
+  let iconColor = "blue";
+  if (d.tariff === "tempo") iconColor = tempoColorJinjaFromLtarf(eid);
+  else if (d.tariff === "hchp" || d.tariff === "hchp+") {
+    iconColor = `{% set l = states('${eid}') | upper %}{{ 'teal' if 'HC' in l or 'CREUSE' in l else 'amber' }}`;
+  }
+  return {
+    type: "custom:mushroom-template-card",
+    entity: eid,
+    primary: `{{ states('${eid}') }}`,
+    secondary: info.join(" — "),
+    icon: "mdi:transmission-tower",
+    icon_color: iconColor,
+    tap_action: { action: "more-info" },
+  };
+}
+
+/** Details "Carte d'identité du compteur": every identity/contract field with
+ *  a human explanation (i18n). Mushroom template cards when available, a
+ *  markdown fact sheet otherwise.
+ */
+function identityCards(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  const m = d.map;
+  const fields = [
+    { prop: "site_id", label: t("id.prm"), expl: t("expl.prm"), icon: "mdi:identifier", color: "blue" },
+    { prop: "meter_serial_number", label: t("id.adsc"), expl: t("expl.adsc"), icon: "mdi:barcode", color: "blue-grey" },
+    { prop: "software_revision", label: t("id.vtic"), expl: t("expl.vtic"), icon: "mdi:chip", color: "purple" },
+    { prop: "available_power", label: t("id.pref"), expl: t("expl.pref"), icon: "mdi:speedometer", color: "amber", unit: " kVA" },
+    { prop: "power_threshold", label: t("id.pcoup"), expl: t("expl.pcoup"), icon: "mdi:flash-off", color: "red", unit: " kVA" },
+    { prop: "relais", label: t("id.relais"), expl: t("expl.relais"), icon: "mdi:electric-switch", color: "teal" },
+    { prop: "current_summ_delivered", label: t("id.east"), expl: t("expl.east"), icon: "mdi:counter", color: "green", unit: " kWh" },
+  ].filter((f) => m[f.prop]);
+  if (!fields.length) return null;
+  if (deps.mushroom) {
+    return {
+      type: "vertical-stack",
+      cards: [
+        { type: "markdown", content: `## 🪪 ${t("group.identity_card")}` },
+        ...fields.map((f) => ({
+          type: "custom:mushroom-template-card",
+          entity: m[f.prop],
+          primary: f.label,
+          secondary: `{{ states('${m[f.prop]}') }}${f.unit ?? ""}\n${f.expl}`,
+          multiline_secondary: true,
+          icon: f.icon,
+          icon_color: f.color,
+          tap_action: { action: "more-info" },
+        })),
+      ],
+    };
+  }
+  const lines = [];
+  for (const f of fields) {
+    lines.push(`**${f.label}** : {{ states('${m[f.prop]}') }}${f.unit ?? ""}  `);
+    lines.push(`*${f.expl}*`, "");
+  }
+  return { type: "markdown", title: `🪪 ${t("group.identity_card")}`, content: lines.join("\n") };
+}
+
+/** Details "Mon cycle Tempo" (tempo + RTE Tempo only): days placed vs the
+ *  official yearly quotas (300 blue / 43 white / 22 red, cycle Sep 1 -> Aug 31)
+ *  with true colors, plus the next cycle reset as a relative date.
+ */
+function tempoCycleCard(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  const rte = d.rte;
+  if (d.tariff !== "tempo" || !rte || !rte.present) return null;
+  const e = rte.entities;
+  const QUOTA = { bleu: 300, blanc: 43, rouge: 22 };
+  const MUSH_COLOR = { bleu: "blue", blanc: "grey", rouge: "red" };
+  const EMOJI = { bleu: "🔵", blanc: "⚪", rouge: "🔴" };
+  const colors = ["bleu", "blanc", "rouge"].filter((c) => e.joursPlaces[c]);
+  if (!colors.length && !e.reinit) return null;
+  // Absolute date + a localized "dans N jour(s)" — time_until() is skipped on
+  // purpose: HA renders its output in English only ("2 days" on a fr UI).
+  const reinitJinja = e.reinit
+    ? `{% set r = states('${e.reinit}') | as_datetime %}` +
+      `{% if r %}{{ (r | as_local).strftime('%d/%m/%Y') }}` +
+      `{% set dj = ((r - now()).total_seconds() / 86400) | round(0, 'ceil') | int %}` +
+      `{% if dj > 0 %} (${t("hero.in")} {{ dj }} ${t("cycle.days")}){% endif %}{% endif %}`
+    : null;
+  // "—" (not "0") when a counter is unknown/unavailable: `| int(0)` would make
+  // missing data read like real start-of-cycle data.
+  const placedJinja = (eid) =>
+    `{% if states('${eid}') | is_number %}{{ states('${eid}') | int }}{% else %}—{% endif %}`;
+  if (deps.mushroom) {
+    const cards = [{ type: "markdown", content: `## 🗓️ ${t("group.tempo_cycle")}` }];
+    for (const c of colors) {
+      cards.push({
+        type: "custom:mushroom-template-card",
+        entity: e.joursPlaces[c],
+        primary: t(`cycle.${c}`),
+        secondary: `${placedJinja(e.joursPlaces[c])} / ${QUOTA[c]} ${t("cycle.days_placed")}`,
+        icon: "mdi:circle",
+        icon_color: MUSH_COLOR[c],
+        tap_action: { action: "more-info" },
+      });
+    }
+    if (reinitJinja) {
+      cards.push({
+        type: "custom:mushroom-template-card",
+        entity: e.reinit,
+        primary: t("cycle.reset"),
+        secondary: reinitJinja,
+        icon: "mdi:calendar-refresh",
+        icon_color: "grey",
+        tap_action: { action: "more-info" },
+      });
+    }
+    return { type: "vertical-stack", cards };
+  }
+  const lines = [`| | |`, `|---|---|`];
+  for (const c of colors) {
+    lines.push(
+      `| ${EMOJI[c]} ${t(`cycle.${c}`)} | ${placedJinja(e.joursPlaces[c])} / ${QUOTA[c]} ${t("cycle.days_placed")} |`
+    );
+  }
+  const extra = [];
+  if (reinitJinja) extra.push(`${t("cycle.reset")} : ${reinitJinja}`);
+  extra.push(`*${t("cycle.reset_expl")}*`);
+  return {
+    type: "markdown",
+    title: `🗓️ ${t("group.tempo_cycle")}`,
+    content: [...lines, "", ...extra].join("\n"),
+  };
+}
+
+/** Details "Mes tarifs": markdown table of the CONFIGURED prices with the
+ *  currently-billed period highlighted (bold + ⚡). Current-period source:
+ *  RTE Tempo (color + HC/HP binary) when present, LTARF otherwise.
+ */
+function pricesTableCard(ctx) {
+  const { discovery: d, options, t } = ctx;
+  const p = options.prices;
+  if (!p || typeof p !== "object") return null;
+  const { pricesValid } = validateOptions(options, t);
+  if (!pricesValid) return null;
+  const m = d.map;
+  const rte = d.rte && d.rte.present ? d.rte.entities : null;
+
+  let setup = "";
+  let condFor = null; // key -> Jinja boolean expression (null = never highlighted)
+  let rows = [];
+  if (d.tariff === "tempo") {
+    if (rte && rte.couleur && rte.hc) {
+      setup = `{% set c = states('${rte.couleur}') | lower %}{% set hc = is_state('${rte.hc}', 'on') %}`;
+      condFor = (k) => {
+        const [half, color] = k.split("_");
+        return `c == '${color}' and ${half === "hc" ? "hc" : "not hc"}`;
+      };
+    } else if (m.current_price) {
+      setup = `{% set l = states('${m.current_price}') | upper %}{% set lhc = 'HC' in l or 'CREUSE' in l %}`;
+      condFor = (k) => {
+        const [half, color] = k.split("_");
+        return `'${color.toUpperCase()}' in l and ${half === "hc" ? "lhc" : "not lhc"}`;
+      };
+    }
+    const tp = p.tempo || {};
+    rows = ["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"]
+      .filter((k) => Number.isFinite(Number(tp[k])))
+      .map((k) => ({ label: t(`tempo.${k}`), price: Number(tp[k]), cond: condFor ? condFor(k) : null }));
+  } else if (d.tariff === "hchp" || d.tariff === "hchp+") {
+    if (m.current_price) {
+      setup = `{% set l = states('${m.current_price}') | upper %}{% set lhc = 'HC' in l or 'CREUSE' in l %}`;
+    }
+    rows = [
+      { label: t("tariff.hc"), price: Number(p.hc), cond: m.current_price ? "lhc" : null },
+      { label: t("tariff.hp"), price: Number(p.hp), cond: m.current_price ? "not lhc" : null },
+    ].filter((r) => Number.isFinite(r.price));
+  } else {
+    rows = Number.isFinite(Number(p.base))
+      ? [{ label: t("tariff.base"), price: Number(p.base), cond: "true" }]
+      : [];
+  }
+  if (!rows.length) return null;
+
+  const lines = [];
+  if (setup) lines.push(setup);
+  lines.push(`| ${t("price.period")} | ${t("price.kwh")} |`, `|---|---|`);
+  for (const r of rows) {
+    const cell =
+      r.cond === "true"
+        ? `**⚡ ${r.label} — ${t("price.current")}**`
+        : r.cond
+          ? `{% if ${r.cond} %}**⚡ ${r.label} — ${t("price.current")}**{% else %}${r.label}{% endif %}`
+          : r.label;
+    lines.push(`| ${cell} | ${r.price} |`);
+  }
+  // Below the table, not as a row: the value column is headed €/kWh and the
+  // subscription is €/month — a table row would sit under the wrong unit.
+  const sub = Number(p.subscription_monthly);
+  if (Number.isFinite(sub) && sub > 0) lines.push("", `${t("price.subscription")} : **${sub}**`);
+  return { type: "markdown", title: `💶 ${t("group.prices")}`, content: lines.join("\n") };
+}
+
+/** Details "Records" (mono): SMAXSN / SMAXSN-1 with their share of the
+ *  subscribed power (PREF) and a plain-words explanation.
+ */
+function recordsPedagogicCard(ctx) {
+  const { discovery: d, t } = ctx;
+  if (d.isTri) return null;
+  const m = d.map;
+  if (!m.active_power_max && !m.drawn_v_a_max_n1) return null;
+  const lines = [];
+  if (m.available_power) lines.push(`{% set pref = states('${m.available_power}') | float(0) * 1000 %}`);
+  const rec = (eid, label) =>
+    `**${label}** : {{ states('${eid}') | int(0) }} VA` +
+    (m.available_power
+      ? `{% if pref > 0 %} — {{ (100 * states('${eid}') | float(0) / pref) | round }} % ${t("records.of_pref")}{% endif %}`
+      : "");
+  if (m.active_power_max) lines.push(rec(m.active_power_max, `SMAXSN — ${t("row.pmax_day")}`), "");
+  if (m.drawn_v_a_max_n1) lines.push(rec(m.drawn_v_a_max_n1, `SMAXSN-1 — ${t("row.pmax_yesterday")}`), "");
+  lines.push(`*${t("records.explain")}*`);
+  return { type: "markdown", title: t("card.records"), content: lines.join("\n") };
+}
+
+/** Overview relays markdown (RELAIS bitfield, 8 virtual dry contacts). */
+function relaysJinja(ctx) {
+  const m = ctx.discovery.map;
+  const t = ctx.t;
+  if (!m.relais) return null;
+  const lines = [
+    `{% set r = states('${m.relais}') | int(default=-1) %}`,
+    `{% set names = ${t("relay.assign")} %}`,
+    `{% if r < 0 %}⚪ ${t("chip.relays_short")} — ${t("chip.unknown")}{% else %}`,
+    `{% for i in range(8) %}`,
+    `**${t("relay.title")} {{ i + 1 }}** ({{ names[i] }}) : {{ '${t("relay.closed")}' if (r // 2**i) % 2 else '${t("relay.open")}' }}`,
+    `{% endfor %}`,
+    `{% endif %}`,
+  ].join("\n");
+  return { type: "markdown", title: t("card.relays"), content: lines };
+}
+
+/** Details view: full STGE decode. The whole table sits behind the
+ *  `stge < 0` gate (same -1 prelude as the overview chips): an unavailable
+ *  register shows one ⚪ "état inconnu" line + the raw state instead of a
+ *  silent all-OK decode. */
+function stgeFullDecodeJinja(ctx) {
+  const m = ctx.discovery.map;
+  const t = ctx.t;
+  if (!m.status_register) return null;
+  const row = (label, expr) => `| ${label} | ${expr} |`;
+  const content = [
+    stgeSet(m.status_register),
+    `{% if stge < 0 %}⚪ ${t("chip.unknown_all")}`,
+    ``,
+    `${t("stge.raw")} : \`{{ states('${m.status_register}') }}\``,
+    `{% else %}`,
+    `{% set tempo = ['—', '🔵 BLEU', '⚪ BLANC', '🔴 ROUGE'] %}`,
+    `| | |`,
+    `|---|---|`,
+    row(t("stge.contact_sec"), `{{ '${t("stge.open")}' if ${STGE_BIT(0)} else '${t("stge.closed")}' }}`),
+    row(t("stge.cutoff"), `{{ ${t("stge.cutoff_labels")}[${STGE_FIELD(1, 3)}] }}`),
+    row(t("stge.cache_bornes"), `{{ '${t("stge.open")}' if ${STGE_BIT(4)} else '${t("stge.closed")}' }}`),
+    row(t("stge.overvoltage_row"), `{{ ${t("stge.bool_labels")}[${STGE_BIT(6)}] }}`),
+    row(t("stge.overpower_row"), `{{ ${t("stge.bool_labels")}[${STGE_BIT(7)}] }}`),
+    row(t("stge.producer"), `{{ ${t("stge.producer_labels")}[${STGE_BIT(8)}] }}`),
+    row(t("stge.energy_dir"), `{{ ${t("stge.energy_dir_labels")}[${STGE_BIT(9)}] }}`),
+    row(t("stge.supplier_tariff"), `index {{ ${STGE_FIELD(10, 4)} + 1 }}`),
+    row(t("stge.distributor_tariff"), `index {{ ${STGE_FIELD(14, 2)} + 1 }}`),
+    row(t("stge.clock"), `{{ ${t("stge.clock_labels")}[${STGE_BIT(16)}] }}`),
+    row(t("stge.tic_mode"), `{{ ${t("stge.tic_labels")}[${STGE_BIT(17)}] }}`),
+    row(t("stge.euridis"), `{{ ${t("stge.euridis_labels")}[${STGE_FIELD(19, 2)}] }}`),
+    row(t("stge.cpl"), `{{ ${t("stge.cpl_labels")}[${STGE_FIELD(21, 2)}] }}`),
+    row(t("stge.cpl_sync"), `{{ ${t("stge.cpl_sync_labels")}[${STGE_BIT(23)}] }}`),
+    row(t("stge.tempo_today"), `{{ tempo[${STGE_FIELD(24, 2)}] }}`),
+    row(t("stge.tempo_tomorrow"), `{{ tempo[${STGE_FIELD(26, 2)}] }}`),
+    row(t("stge.peak_notice"), `{{ ${t("stge.peak_labels")}[${STGE_FIELD(28, 2)}] }}`),
+    row(t("stge.peak"), `{{ ${t("stge.peak_labels")}[${STGE_FIELD(30, 2)}] }}`),
+    row(t("stge.raw"), `\`{{ states('${m.status_register}') }}\``),
+    `{% endif %}`,
+  ].join("\n");
+  return { type: "markdown", title: t("group.stge"), content };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 7 — card builders (with built-in fallbacks; never emit an absent
+ * custom: card)
+ * ════════════════════════════════════════════════════════════════════════ */
+
+function markdownWarning(t, body) {
+  return { type: "markdown", title: t("warn.title"), content: body };
+}
+
+/** Localized setup-failure markdown for a failed discovery, reason-aware:
+ *  - no_enabled_entities: a pinned device whose entities are ALL disabled
+ *    (the real disabled-ZHA-twin, G8) — very different advice from "not paired";
+ *  - bad_device_id: pinned id matches nothing (typo);
+ *  - default: no LiXee device found at all.
+ */
+function setupFailureBody(d, t) {
+  const list = d.candidates && d.candidates.length
+    ? d.candidates.map((c) => `\`${c}\``).join(", ")
+    : t("warn.none");
+  switch (d.reason) {
+    case "no_enabled_entities":
+      return `${t("warn.pinned_no_entities_title")}\n\n${t("warn.pinned_no_entities_body", { id: d.pinnedId, list })}`;
+    case "bad_device_id":
+      return `${t("warn.bad_device_id_title")}\n\n${t("warn.bad_device_id_body", { id: d.pinnedId, list })}`;
+    default:
+      return `${t("warn.no_device_title")}\n\n${t("warn.no_device_body")}`;
+  }
+}
+
+/** Shared gate for every view strategy. The standalone views the README
+ *  advertises (strategy: {type: custom:zlinky-power} …) run their own
+ *  discovery, so they must apply the same failure/historique gates as the
+ *  dashboard strategy instead of rendering a handful of empty cards.
+ */
+function setupBlockerView(ctx) {
+  const { discovery: d, options, t } = ctx;
+  if (!d.found) return wrapView([markdownWarning(t, setupFailureBody(d, t))], options);
+  if (d.isHistorique && !d.isStandard) {
+    return wrapView(
+      [markdownWarning(t, `${t("warn.historique_title")}\n\n${t("warn.historique_body")}`)],
+      options
+    );
+  }
+  return null;
+}
+
+function depsWarningCard(ctx) {
+  const { deps, options, t } = ctx;
+  const missing = [];
+  if (!deps.miniGraph && options.use_mini_graph !== false) missing.push(t("warn.missing_mini_graph"));
+  if (!deps.plotly && options.use_plotly !== false) missing.push(t("warn.missing_plotly"));
+  if (!deps.mushroom && options.use_mushroom !== false) missing.push(t("warn.missing_mushroom"));
+  if (!deps.cardMod && options.use_card_mod !== false) missing.push(t("warn.missing_card_mod"));
+  if (!missing.length) return null;
+  return markdownWarning(t, `${t("warn.missing_cards_intro")}\n${missing.join("\n")}`);
+}
+
+function missingEntitiesCard(ctx, props) {
+  const present = props.filter((p) => !ctx.discovery.map[p]);
+  if (!present.length) return null;
+  const t = ctx.t;
+  const lines = present.map((p) => `- \`${p}\``);
+  return {
+    type: "markdown",
+    title: t("warn.missing_entities"),
+    content: `${t("warn.missing_entities_intro")}\n${lines.join("\n")}`,
+  };
+}
+
+/** Threshold colors derived from PREF (DESIGN §4 global notes).
+ *  v1.3 (§0.3): warn = 60 % and crit = 85 % of max (6000 -> 3600 / 5100;
+ *  null -> 9000 / 5400 / 7650). The big-number pulse keeps 0.75 * prefVA. */
+export function thresholds(prefVA) {
+  const max = prefVA || 9000;
+  return { max, warn: Math.round(0.6 * max), crit: Math.round(0.85 * max) };
+}
+
+/** Gauge / hero graph ceiling: gauge_max option (coerced), else PREF, else
+ *  9000 VA — validateOptions emits the warning for a bad gauge_max. */
+function powerMax(ctx) {
+  const userMax = Number(ctx.options.gauge_max);
+  return Number.isFinite(userMax) && userMax > 0 ? userMax : thresholds(ctx.discovery.prefVA).max;
+}
+
+/** Sparkline: mini-graph-card if available, built-in `sensor` card otherwise
+ *  (single series) or `history-graph` (multi series).
+ */
+function sparklineCard(ctx, { name, icon, series, unit, hours = 24, extra = {} }) {
+  const filtered = series.filter((s) => s.entity);
+  if (!filtered.length) return null;
+  if (ctx.deps.miniGraph) {
+    const card = {
+      type: "custom:mini-graph-card",
+      name,
+      icon,
+      entities: filtered.map((s) => {
+        const o = { entity: s.entity };
+        if (s.name) o.name = s.name;
+        if (s.color) o.color = s.color;
+        for (const [k, v] of Object.entries(s.extra ?? {})) o[k] = v;
+        return o;
+      }),
+      hours_to_show: hours,
+      ...extra,
+    };
+    if (unit !== undefined) card.unit = unit;
+    return card;
+  }
+  if (filtered.length === 1) {
+    return { type: "sensor", entity: filtered[0].entity, name, icon, graph: "line", hours_to_show: hours };
+  }
+  return {
+    type: "history-graph",
+    title: name,
+    hours_to_show: hours,
+    entities: filtered.map((s) => (s.name ? { entity: s.entity, name: s.name } : { entity: s.entity })),
+  };
+}
+
+/** Overview hero gauge — built-in, zero deps. v1.3 (B2): ALWAYS emitted in
+ *  the "Ma puissance" hero (the mushroom big number is a complement, not a
+ *  replacement); needle, min 0, max = gauge_max || PREF || 9000, severity
+ *  green 0 / yellow 60 % / red 85 %. */
+function gaugeCard(ctx, { half = false } = {}) {
+  const power = ctx.discovery.powerEntity;
+  if (!power) return null;
+  const th = thresholds(powerMax(ctx));
+  return {
+    type: "gauge",
+    entity: power,
+    name: ctx.t("card.instant_power"),
+    unit: "VA",
+    min: 0,
+    max: th.max,
+    needle: true,
+    severity: { green: 0, yellow: th.warn, red: th.crit },
+    // half width only when the mushroom big number sits beside it; alone it
+    // takes the full section width (no blank right half).
+    grid_options: { columns: half ? 6 : "full", rows: 4 },
+  };
+}
+
+/** v1.3 big-number "now power" — mushroom complement beside the gauge (half
+ *  width, same 4 rows). Secondary = share of the contract in Jinja
+ *  (`power.share` / `power.over`) when PREF is known, else `power.no_pref`.
+ *  Both `icon_color` (mushroom v4) and `color` (v5) carry the same Jinja with
+ *  the warn/crit literals baked as numbers; `layout: vertical` +
+ *  `fill_container` (v4) and `vertical: true` (v5) for the compat matrix.
+ *  The pulse animation (Jinja card_mod style #2 on the overview) is only
+ *  emitted when prefVA is known, threshold literal = 0.75 * prefVA. The style
+ *  is self-contained: card-mod injects it into the card's shadow root, where
+ *  CSS keyframes are tree-scoped — no `pulse` keyframe exists there (mushroom
+ *  ships one in its own styles only, HA none), so we ship our own @keyframes
+ *  alongside the animation property (only the animation is Jinja-gated).
+ */
+function bigNumberPowerCard(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  if (!deps.mushroom) return null;
+  const power = d.powerEntity;
+  if (!power) return null;
+  const th = thresholds(powerMax(ctx));
+  const pref = d.prefVA;
+  const secondary = pref
+    ? `{% set p = states('${power}') | float(0) %}{% set pct = (100 * p / ${pref}) | round %}` +
+      `{% if p <= ${pref} %}` +
+      t("power.share", { pct: "{{ pct }}", kva: pref / 1000, margin: `{{ (${pref} - p) | int }}` }) +
+      `{% else %}` +
+      t("power.over", { pct: "{{ pct }}", over: `{{ (p - ${pref}) | int }}` }) +
+      `{% endif %}`
+    : t("power.no_pref");
+  const colorJinja =
+    `{% set p = states('${power}') | float(0) %}` +
+    `{{ 'red' if p >= ${th.crit} else 'amber' if p >= ${th.warn} else 'green' }}`;
+  const card = {
+    type: "custom:mushroom-template-card",
+    entity: power,
+    primary: `{{ states('${power}') | int(0) }} VA`,
+    secondary,
+    multiline_secondary: true,
+    icon: "mdi:flash",
+    icon_color: colorJinja,
+    color: colorJinja,
+    layout: "vertical",
+    fill_container: true,
+    vertical: true,
+    tap_action: { action: "more-info" },
+    grid_options: { columns: 6, rows: 4 },
+  };
+  const pulse = d.prefVA
+    ? `
+ha-state-icon {
+  {% if states('${power}') | float(0) > ${Math.round(0.75 * d.prefVA)} %}
+  animation: pulse 2s ease-in-out infinite;
+  {% endif %}
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}`
+    : "";
+  return withCardMod(deps, card, `
+ha-card {
+  --card-primary-font-size: 28px;
+  --card-primary-font-weight: 700;
+  --card-secondary-font-size: 12px;
+}${pulse}`);
+}
+
+/** v1.3 hero graph "Puissance totale (24 h)" (D2b): filled-area mini-graph,
+ *  big centred state, colour ramp calibrated on the contract (green up to
+ *  45 %, warn 60 %, crit 85 % of the gauge ceiling). Absorbs the v1.2
+ *  "Puissance (24 h)" sparkline. Without mini-graph-card: the built-in
+ *  `sensor` card with a line graph (via sparklineCard's single-series
+ *  fallback — the extras are dropped there). */
+function heroPowerGraphCard(ctx) {
+  const { discovery: d, t } = ctx;
+  const power = d.powerEntity;
+  if (!power) return null;
+  const max = powerMax(ctx);
+  const th = thresholds(max);
+  return sparklineCard(ctx, {
+    name: t("card.power_total_24h"),
+    icon: "mdi:flash",
+    series: [{ entity: power, name: t("trace.sinsts") }],
+    unit: "VA",
+    hours: 24,
+    extra: {
+      points_per_hour: 6,
+      aggregate_func: "max",
+      lower_bound: 0,
+      min_bound_range: Math.round(0.25 * max),
+      line_width: 3,
+      height: 160,
+      align_state: "center",
+      align_icon: "left",
+      font_size: 120,
+      font_size_header: 14,
+      decimals: 0,
+      hour24: true,
+      show: { state: true, name: true, icon: true, fill: "fade", points: "hover", labels: true, legend: false },
+      color_thresholds_transition: "smooth",
+      color_thresholds: [
+        { value: 0, color: RAMP.ok },
+        { value: Math.round(0.45 * max), color: RAMP.ok },
+        { value: th.warn, color: RAMP.warn },
+        { value: th.crit, color: RAMP.crit },
+      ],
+      grid_options: { columns: "full" },
+    },
+  });
+}
+
+/** v1.3 "Conso live (6 h)" (D2a): multi-line mini-graph WITH points.
+ *  Mono: SINSTS (VA) + CCASN (W, 30-min load curve, last value per bucket).
+ *  Tri: SINSTS total + SINSTS1/2/3 in the phase palette. Without
+ *  mini-graph-card: sparklineCard's multi-series fallback = history-graph
+ *  over 6 h with the same entities. */
+function consoLiveCard(ctx) {
+  const { discovery: d, t } = ctx;
+  const m = d.map;
+  const power = d.powerEntity;
+  if (!power) return null;
+  const series = [];
+  if (d.isTri) {
+    series.push({ entity: power, name: "Total", color: COLOR_TOTAL, extra: { unit: "VA" } });
+    (d.phasePowerEntities || []).forEach((eid, i) => {
+      if (eid) series.push({ entity: eid, name: t("trace.phase", { n: i + 1 }), color: PHASE_COLORS[i], extra: { unit: "VA", show_state: false } });
+    });
+  } else {
+    series.push({ entity: power, name: t("trace.sinsts"), color: COLOR_TOTAL, extra: { unit: "VA" } });
+    if (m.active_power) {
+      series.push({ entity: m.active_power, name: t("trace.ccasn"), color: COLOR_SECOND, extra: { unit: "W", aggregate_func: "last", show_state: false } });
+    }
+  }
+  return sparklineCard(ctx, {
+    name: t("card.conso_live"),
+    icon: "mdi:pulse",
+    series,
+    hours: 6,
+    extra: {
+      points_per_hour: 4,
+      aggregate_func: "avg",
+      smoothing: true,
+      line_width: 3,
+      height: 180,
+      hour24: true,
+      decimals: 0,
+      lower_bound: 0,
+      font_size_header: 14,
+      show: { points: true, legend: true, labels: true, extrema: true, average: false, fill: false, state: true },
+      grid_options: { columns: "full" },
+    },
+  });
+}
+
+/* ── v1.3 STGE chips (D1) ────────────────────────────────────────────────
+ * Every templated field carries its own prelude (chips render each field as
+ * an independent template): `stge = states(STGE) | int(base=16, default=-1)`
+ * — -1 (unavailable / unknown) yields a grey "état inconnu" chip instead of
+ * a false "all green" (which default=0 would give). Bits are extracted with
+ * integer divisors (Jinja has no shift operator): bits 1-3 (stge // 2) % 8,
+ * bit 4 // 16, bit 6 // 64, bit 7 // 128, bit 8 // 256, bit 9 // 512,
+ * bit 16 // 65536, bits 28-29 (// 268435456) % 4, bits 30-31
+ * (// 1073741824) % 4. Default chip tap is toggle -> explicit more-info.
+ */
+const STGE_PRELUDE = (eid) => `{% set stge = states('${eid}') | int(base=16, default=-1) %}`;
+
+/** Jinja single-quoted literal — straight apostrophes would terminate the
+ *  literal, so they are replaced by the typographic one. */
+const jstr = (s) => `'${String(s).replace(/'/g, "’")}'`;
+
+/** "Préavis pointe mobile PM{pm}" -> `'Préavis pointe mobile PM' ~ pm` */
+function jinjaConcat(template, vars) {
+  let expr = jstr(template);
+  for (const [k, v] of Object.entries(vars)) expr = expr.split(`{${k}}`).join(`' ~ ${v} ~ '`);
+  return expr.replace(/ ~ ''$/, "").replace(/^'' ~ /, "");
+}
+
+function stgeChip(eid, prelude, { content, icon, iconColor }) {
+  return {
+    type: "template",
+    entity: eid,
+    content: `${prelude}{{ ${content} }}`,
+    icon: `${prelude}{{ ${icon} }}`,
+    icon_color: `${prelude}{{ ${iconColor} }}`,
+    tap_action: { action: "more-info" },
+  };
+}
+
+/** Single-bit chip: v = (stge // divisor) % 2, -1 when unknown. */
+function flagChip(ctx, eid, divisor, { short, ok, alert, iconOk, iconAlert, alertColor }) {
+  const t = ctx.t;
+  const prelude = `${STGE_PRELUDE(eid)}{% set v = (stge // ${divisor}) % 2 if stge >= 0 else -1 %}`;
+  const unknown = jstr(`${t(short)} — ${t("chip.unknown")}`);
+  const iconExpr =
+    iconOk === iconAlert
+      ? `'mdi:help-circle-outline' if v < 0 else '${iconOk}'`
+      : `'mdi:help-circle-outline' if v < 0 else '${iconAlert}' if v else '${iconOk}'`;
+  return stgeChip(eid, prelude, {
+    content: `${unknown} if v < 0 else ${jstr(t(alert))} if v else ${jstr(t(ok))}`,
+    icon: iconExpr,
+    iconColor: `'grey' if v < 0 else '${alertColor}' if v else 'green'`,
+  });
+}
+
+/** Chip 7 (pointe mobile) is only worth a slot on EJP / mobile-peak
+ *  contracts: NGTF state contains "EJP" or the STGE bits 28-31 are non-zero
+ *  at generation time. */
+function peakChipWanted(ctx) {
+  const m = ctx.discovery.map;
+  const st = (eid) => (eid && ctx.hass?.states?.[eid]?.state) || "";
+  if (/EJP/i.test(st(m.current_tarif))) return true;
+  const stge = st(m.status_register);
+  return stge !== "" && (parseInt(stge, 16) >>> 28) !== 0;
+}
+
+function stgeChips(ctx) {
+  const { discovery: d, t } = ctx;
+  const eid = d.map.status_register;
+  if (!eid) return [];
+  const chips = [];
+  // 1. Organe de coupure (bits 1-3)
+  {
+    const prelude = `${STGE_PRELUDE(eid)}{% set v = (stge // 2) % 8 if stge >= 0 else -1 %}`;
+    chips.push(
+      stgeChip(eid, prelude, {
+        content: `${jstr(`${t("chip.cutoff_short")} — ${t("chip.unknown")}`)} if v < 0 else ${t("chip.cutoff_labels")}[v]`,
+        icon: `'mdi:help-circle-outline' if v < 0 else 'mdi:electric-switch-closed' if v == 0 else 'mdi:electric-switch'`,
+        iconColor: `'grey' if v < 0 else 'green' if v == 0 else 'red'`,
+      })
+    );
+  }
+  // 2. Dépassement de puissance (bit 7)
+  chips.push(flagChip(ctx, eid, 128, { short: "chip.overpower_short", ok: "chip.overpower_ok", alert: "chip.overpower_alert", iconOk: "mdi:speedometer", iconAlert: "mdi:speedometer", alertColor: "red" }));
+  // 3. Surtension (bit 6)
+  chips.push(flagChip(ctx, eid, 64, { short: "chip.overvoltage_short", ok: "chip.overvoltage_ok", alert: "chip.overvoltage_alert", iconOk: "mdi:sine-wave", iconAlert: "mdi:flash-alert", alertColor: "red" }));
+  // 4. Cache-bornes (bit 4)
+  chips.push(flagChip(ctx, eid, 16, { short: "chip.cover_short", ok: "chip.cover_ok", alert: "chip.cover_alert", iconOk: "mdi:shield-check-outline", iconAlert: "mdi:shield-alert-outline", alertColor: "orange" }));
+  // 5. Horloge (bit 16)
+  chips.push(flagChip(ctx, eid, 65536, { short: "chip.clock_short", ok: "chip.clock_ok", alert: "chip.clock_alert", iconOk: "mdi:clock-check-outline", iconAlert: "mdi:clock-alert-outline", alertColor: "orange" }));
+  // 6. Mode consommateur / producteur (bits 8 + 9)
+  {
+    const prelude = `${STGE_PRELUDE(eid)}{% set prod = (stge // 256) % 2 if stge >= 0 else -1 %}{% set neg = (stge // 512) % 2 %}`;
+    chips.push(
+      stgeChip(eid, prelude, {
+        content:
+          `${jstr(`${t("chip.mode_short")} — ${t("chip.unknown")}`)} if prod < 0 else ` +
+          `(${jstr(t("chip.producer_injecting"))} if neg else ${jstr(t("chip.producer"))}) if prod else ${jstr(t("chip.consumer"))}`,
+        icon: `'mdi:help-circle-outline' if prod < 0 else 'mdi:solar-power-variant-outline' if prod else 'mdi:home-lightning-bolt-outline'`,
+        iconColor: `'grey' if prod < 0 else 'teal' if prod else 'blue'`,
+      })
+    );
+  }
+  // 7. Pointe mobile (bits 28-31) — conditional
+  if (peakChipWanted(ctx)) {
+    const prelude = `${STGE_PRELUDE(eid)}{% set pm = (stge // 1073741824) % 4 if stge >= 0 else -1 %}{% set pre = (stge // 268435456) % 4 %}`;
+    chips.push(
+      stgeChip(eid, prelude, {
+        content:
+          `${jstr(`${t("chip.peak_short")} — ${t("chip.unknown")}`)} if pm < 0 else ` +
+          `(${jinjaConcat(t("chip.peak_active"), { pm: "pm" })}) if pm > 0 else ` +
+          `(${jinjaConcat(t("chip.peak_notice"), { pm: "pre" })}) if pre > 0 else ${jstr(t("chip.peak_none"))}`,
+        icon: `'mdi:help-circle-outline' if pm < 0 else 'mdi:alert-decagram' if pm > 0 else 'mdi:bell-ring-outline' if pre > 0 else 'mdi:check-circle-outline'`,
+        iconColor: `'grey' if pm < 0 else 'red' if pm > 0 else 'orange' if pre > 0 else 'green'`,
+      })
+    );
+  }
+  return chips;
+}
+
+/** Relay synthesis chip: one line instead of the 8-line list (which stays in
+ *  Details). `r = states(REL) | int(default=-1)`; closed relays listed via a
+ *  namespace loop. */
+function relaysChip(ctx) {
+  const { discovery: d, t } = ctx;
+  const rel = d.map.relais;
+  if (!rel) return null;
+  const rSet = `{% set r = states('${rel}') | int(default=-1) %}`;
+  const prelude = `${rSet}{% set names = ${t("relay.assign")} %}`;
+  const closedList = t("chip.relays_closed", { list: "{{ ns.l | join(', ') }}" });
+  const loop =
+    `{% set ns = namespace(l=[]) %}{% for i in range(8) %}{% if (r // 2**i) % 2 %}` +
+    `{% set ns.l = ns.l + ['R' ~ (i + 1) ~ ' ' ~ names[i]] %}{% endif %}{% endfor %}`;
+  return {
+    type: "template",
+    entity: rel,
+    content:
+      `${prelude}{% if r < 0 %}${t("chip.relays_short")} — ${t("chip.unknown")}` +
+      `{% elif r == 0 %}${t("chip.relays_none")}{% else %}${loop}${closedList}{% endif %}`,
+    icon: `${rSet}{{ 'mdi:help-circle-outline' if r < 0 else 'mdi:toggle-switch' if r > 0 else 'mdi:toggle-switch-off-outline' }}`,
+    icon_color: `${rSet}{{ 'grey' if r < 0 else 'blue' if r > 0 else 'grey' }}`,
+    tap_action: { action: "more-info" },
+  };
+}
+
+/** "Mon compteur" chips card (mushroom-chips-card). Null when neither STGE
+ *  nor relais resolved, or without mushroom (-> meterCompactMarkdown). */
+function meterChipsCard(ctx) {
+  if (!ctx.deps.mushroom) return null;
+  const chips = [...stgeChips(ctx), relaysChip(ctx)].filter(Boolean);
+  if (!chips.length) return null;
+  return { type: "custom:mushroom-chips-card", grid_options: { columns: "full" }, chips };
+}
+
+/** Fallback without mushroom: compact markdown, one emoji line per state,
+ *  same prelude / divisors / -1 guard as the chips. */
+function meterCompactMarkdown(ctx) {
+  const { discovery: d, t } = ctx;
+  const m = d.map;
+  if (!m.status_register && !m.relais) return null;
+  const parts = [];
+  if (m.status_register) {
+    const eid = m.status_register;
+    const line = (cond, alert, ok, alertEmoji = "🔴") =>
+      `{{ ${jstr(`${alertEmoji} ${t(alert)}`)} if ${cond} else ${jstr(`🟢 ${t(ok)}`)} }}`;
+    const lines = [
+      `{{ '🟢' if cut == 0 else '🔴' }} {{ ${t("chip.cutoff_labels")}[cut] }}`,
+      line("(stge // 128) % 2", "chip.overpower_alert", "chip.overpower_ok"),
+      line("(stge // 64) % 2", "chip.overvoltage_alert", "chip.overvoltage_ok"),
+      line("(stge // 16) % 2", "chip.cover_alert", "chip.cover_ok", "🟠"),
+      line("(stge // 65536) % 2", "chip.clock_alert", "chip.clock_ok", "🟠"),
+      `{% set prod = (stge // 256) % 2 %}{% set neg = (stge // 512) % 2 %}` +
+        `{{ ${jstr(`☀️ ${t("chip.producer_injecting")}`)} if prod and neg else ${jstr(`☀️ ${t("chip.producer")}`)} if prod else ${jstr(`🏠 ${t("chip.consumer")}`)} }}`,
+    ];
+    if (peakChipWanted(ctx)) {
+      lines.push(
+        `{% set pm = (stge // 1073741824) % 4 %}{% set pre = (stge // 268435456) % 4 %}` +
+          `{{ ${jinjaConcat(`🔴 ${t("chip.peak_active")}`, { pm: "pm" })} if pm > 0 else ${jinjaConcat(`🟠 ${t("chip.peak_notice")}`, { pm: "pre" })} if pre > 0 else ${jstr(`🟢 ${t("chip.peak_none")}`)} }}`
+      );
+    }
+    parts.push(
+      `${STGE_PRELUDE(eid)}\n{% if stge < 0 %}⚪ ${t("chip.unknown_all")}\n{% else %}{% set cut = (stge // 2) % 8 %}\n` +
+        lines.join("\n\n") +
+        `\n{% endif %}`
+    );
+  }
+  if (m.relais) {
+    const closedList = t("chip.relays_closed", { list: "{{ ns.l | join(', ') }}" });
+    parts.push(
+      `{% set r = states('${m.relais}') | int(default=-1) %}{% set names = ${t("relay.assign")} %}` +
+        `{% if r < 0 %}⚪ ${t("chip.relays_short")} — ${t("chip.unknown")}{% elif r == 0 %}🔘 ${t("chip.relays_none")}{% else %}` +
+        `{% set ns = namespace(l=[]) %}{% for i in range(8) %}{% if (r // 2**i) % 2 %}{% set ns.l = ns.l + ['R' ~ (i + 1) ~ ' ' ~ names[i]] %}{% endif %}{% endfor %}` +
+        `🔵 ${closedList}{% endif %}`
+    );
+  }
+  return {
+    type: "markdown",
+    title: t("card.meter_state"),
+    content: parts.join("\n\n"),
+    grid_options: { columns: "full", rows: "auto" },
+  };
+}
+
+/** v1.2 overview Records row (mono only): SMAXSN + SMAXSN-1 as two mushroom
+ *  trophy cards (static card_mod, no Jinja) + the pedagogic caption.
+ *  pct is computed against the baked prefVA literal; prefVA null -> label-only
+ *  secondary, amber icon. No mushroom -> the existing recordsPedagogicCard
+ *  markdown (it already carries value + % + sentence, so no extra caption).
+ *  Returns an array of cards or null.
+ */
+function overviewRecordsRow(ctx) {
+  const { discovery: d, deps, t } = ctx;
+  if (d.isTri) return null;
+  const m = d.map;
+  if (!m.active_power_max && !m.drawn_v_a_max_n1) return null;
+  if (!deps.mushroom) {
+    const md = recordsPedagogicCard(ctx);
+    return md ? [md] : null;
+  }
+  const prefVA = d.prefVA;
+  const kva = prefVA ? prefVA / 1000 : null;
+  const mk = (eid, icon, label) =>
+    withCardMod(deps, {
+      type: "custom:mushroom-template-card",
+      entity: eid,
+      primary: `{{ states('${eid}') | int(0) }} VA`,
+      secondary: prefVA
+        ? `{% set pct = (100 * states('${eid}') | float(0) / ${prefVA}) | round %}` +
+          `${label} — {{ pct }} % ${t("records.of_sub", { kva })}`
+        : label,
+      // the hero-record sentence (~45 chars) sits in a half-width card: a
+      // single-line secondary would ellipsis-truncate it on phone widths
+      multiline_secondary: true,
+      icon,
+      icon_color: prefVA
+        ? `{% set pct = 100 * states('${eid}') | float(0) / ${prefVA} %}` +
+          `{{ 'green' if pct < 50 else 'orange' if pct < 80 else 'red' }}`
+        : "amber",
+      tap_action: { action: "more-info" },
+      grid_options: { columns: 6 },
+    }, `
+ha-card {
+  --card-primary-font-size: 22px;
+  --card-primary-font-weight: 700;
+  --card-secondary-font-size: 12px;
+}`);
+  const stack = [];
+  if (m.active_power_max) stack.push(mk(m.active_power_max, "mdi:trophy", t("records.peak_today")));
+  if (m.drawn_v_a_max_n1) stack.push(mk(m.drawn_v_a_max_n1, "mdi:trophy-outline", t("records.peak_yesterday")));
+  return [
+    stack.length > 1 ? { type: "horizontal-stack", cards: stack } : stack[0],
+    captionCard(ctx, t("records.caption")),
+  ];
+}
+
+/** "Aujourd'hui / Ce mois" statistic cards on EAST. Requires long-term stats
+ *  (state_class total_increasing — verified present on the live install, G4);
+ *  falls back to a mini-graph daily-diff card when state_class is absent.
+ */
+function todayEnergyCards(ctx) {
+  const { discovery: d, hass, t } = ctx;
+  const east = d.map.current_summ_delivered;
+  if (!east) return null;
+  if (hasLongTermStats(hass, east)) {
+    const stat = (period, name) => ({
+      type: "statistic",
+      entity: east,
+      name,
+      stat_type: "change",
+      period: { calendar: { period } },
+    });
+    return {
+      type: "grid",
+      columns: 2,
+      square: false,
+      cards: [stat("day", t("card.today")), stat("month", t("card.this_month"))],
+    };
+  }
+  // Fallback (no state_class -> no `statistic` card): mini-graph 7-day diff bars.
+  if (ctx.deps.miniGraph) {
+    return {
+      type: "custom:mini-graph-card",
+      name: t("card.daily_energy_7d"),
+      icon: "mdi:lightning-bolt",
+      entities: [{ entity: east, name: "kWh" }],
+      unit: "kWh",
+      hours_to_show: 168,
+      group_by: "date",
+      aggregate_func: "diff", // last-first per calendar day = daily consumption on a cumulative index
+      show: { graph: "bar", labels: true, state: "last", points: false },
+    };
+  }
+  // Last resort (no state_class AND no mini-graph-card): a raw 7-day history
+  // of the cumulative index — less readable than daily figures, but the
+  // Today/This-month information must not silently vanish (DESIGN §3.5).
+  return {
+    type: "history-graph",
+    title: t("card.daily_energy_7d"),
+    hours_to_show: 168,
+    entities: [{ entity: east }],
+  };
+}
+
+/** Power-view Plotly load curve: today (raw states) + yesterday ghost.
+ *  The ghost trace uses hourly-mean STATISTICS and is therefore emitted only
+ *  when the VA sensor has state_class measurement — on real ZLinky installs
+ *  SINSTS has NO state_class (ground truth G4), so the ghost is dropped and
+ *  yesterday is instead approximated from raw states via time_offset.
+ */
+function loadCurveCard(ctx) {
+  const { discovery: d, hass, t } = ctx;
+  const power = d.powerEntity;
+  if (!power) return null;
+  if (!ctx.deps.plotly) {
+    return { type: "history-graph", title: t("card.power_today_vs_yesterday"), hours_to_show: 24, entities: [{ entity: power }] };
+  }
+  const entities = [
+    {
+      entity: power,
+      name: t("trace.today"),
+      line: { width: 2, shape: "hv", color: "#e6550d" },
+    },
+  ];
+  const ghost = {
+    entity: power,
+    name: t("trace.yesterday"),
+    time_offset: "1d",
+    extend_to_present: false,
+    line: { width: 1, dash: "dot", color: "#3182bd" },
+    hovertemplate: `%{y:.0f} VA (${t("trace.yesterday").toLowerCase()})<extra></extra>`,
+  };
+  if (stateClassOf(hass, power) === "measurement") {
+    // hourly mean via long-term statistics — cheap and smooth
+    ghost.statistic = "mean";
+    ghost.period = "hour";
+  }
+  // No state_class: raw yesterday states shifted by 1d (heavier but valid — no
+  // statistics-based options on a sensor without state_class).
+  entities.push(ghost);
+  entities.push({
+    // synthetic vertical "now" line (research-plotly example (b))
+    entity: "",
+    name: "Now",
+    yaxis: "y9",
+    showlegend: false,
+    line: { width: 1, dash: "dot", color: "deepskyblue" },
+    x: "$ex [Date.now(), Date.now()]",
+    y: [0, 1],
+  });
+  return {
+    type: "custom:plotly-graph",
+    title: t("card.power_today_vs_yesterday"),
+    hours_to_show: "current_day",
+    time_offset: "1h",
+    refresh_interval: "auto",
+    layout: {
+      hovermode: "x unified",
+      yaxis: { title: "VA", rangemode: "tozero" },
+      yaxis9: { visible: false, fixedrange: true },
+    },
+    defaults: { yaxes: { fixedrange: true } },
+    entities,
+  };
+}
+
+/** Tariff-dependent EASF trace sets (entity/prop, name, color) — DESIGN §4.4. */
+export function tariffTraces(ctx) {
+  const { discovery: d, t } = ctx;
+  const m = d.map;
+  const mk = (prop, name, color) => (m[prop] ? { prop, entity: m[prop], name, color } : null);
+  switch (d.tariff) {
+    case "hchp":
+      return [
+        mk("current_tier1_summ_delivered", t("tariff.hc"), "#3182bd"),
+        mk("current_tier2_summ_delivered", t("tariff.hp"), "#e6550d"),
+      ].filter(Boolean);
+    case "hchp+": {
+      // "H SUPER CREUSES": show every populated EASF01-06 (DESIGN §3.3)
+      const names = [t("tariff.hc"), t("tariff.hp"), "EASF03", "EASF04", "EASF05", "EASF06"];
+      const colors = ["#3182bd", "#e6550d", "#9ecae1", "#fdae6b", "#6baed6", "#fd8d3c"];
+      return [1, 2, 3, 4, 5, 6]
+        .map((n, i) => mk(`current_tier${n}_summ_delivered`, names[i], colors[i]))
+        .filter(Boolean);
+    }
+    case "tempo":
+      return [
+        mk("current_tier1_summ_delivered", t("tempo.hc_bleu"), "#3182bd"),
+        mk("current_tier2_summ_delivered", t("tempo.hp_bleu"), "#08519c"),
+        mk("current_tier3_summ_delivered", t("tempo.hc_blanc"), "#bdbdbd"),
+        mk("current_tier4_summ_delivered", t("tempo.hp_blanc"), "#737373"),
+        mk("current_tier5_summ_delivered", t("tempo.hc_rouge"), "#fc9272"),
+        mk("current_tier6_summ_delivered", t("tempo.hp_rouge"), "#de2d26"),
+      ].filter(Boolean);
+    case "base":
+    default:
+      return [mk("current_summ_delivered", t("tariff.base"), "#3182bd")].filter(Boolean);
+  }
+}
+
+/** One Plotly energy-bars card (daily or monthly) from cumulative indexes.
+ *  The fetch mode is decided ONCE for the whole card (research-plotly §6c:
+ *  mixing statistics and raw-resample traces on one card mis-aligns the bars):
+ *  - every trace has sum-capable stats  -> statistic:sum + calendar xperiod;
+ *  - otherwise, daily card              -> ALL traces raw states + resample 1d
+ *    (UTC-midnight buckets — approximate; no calendar xperiod alignment, which
+ *    would mis-center the bars);
+ *  - otherwise, monthly card            -> null (resample "1M" is a fixed 30
+ *    days and drifts off calendar months — the caller falls back to the
+ *    built-in card instead of showing mis-binned bars).
+ */
+function plotlyEnergyCard(ctx, traces, { monthly = false } = {}) {
+  const { hass, t } = ctx;
+  if (!traces.length) return null;
+  const allStats = traces.every((tr) => hasLongTermStats(hass, tr.entity));
+  if (!allStats && monthly) return null;
+  const entities = traces.map((tr) => {
+    const e = {
+      entity: tr.entity,
+      name: tr.name,
+      marker: { color: tr.color },
+      // filters stay PER-ENTITY — lodash index-wise array merge in defaults
+      // would corrupt them (research-plotly §6a note)
+      filters: ["delta"],
+    };
+    if (allStats) {
+      e.statistic = "sum"; // reset-proof cumulative growth
+      e.period = monthly ? "month" : "day";
+    } else {
+      // No long-term stats: approximate daily buckets from raw states.
+      e.filters = [{ resample: "1d" }, "delta"];
+    }
+    return e;
+  });
+  const card = {
+    type: "custom:plotly-graph",
+    title: monthly ? t("card.monthly_energy") : t("card.daily_energy"),
+    // +1 period so the first visible bar survives the delta filter
+    hours_to_show: monthly ? "13M" : "31d",
+    refresh_interval: monthly ? 0 : 60,
+    autorange_after_scroll: true,
+    layout: {
+      barmode: "stack",
+      hovermode: "x unified",
+      yaxis: { title: "kWh", rangemode: "tozero" },
+    },
+    defaults: {
+      entity: {
+        type: "bar",
+        unit_of_measurement: "kWh", // delta renames the unit to ΔkWh — override back
+        texttemplate: "%{y:.1f}",
+        hovertemplate: "%{y:.2f} kWh<extra>%{fullData.name}</extra>",
+      },
+      yaxes: { fixedrange: true },
+    },
+    entities,
+  };
+  if (allStats) {
+    // calendar bar centering is only correct on statistics timestamps
+    card.defaults.entity.xperiod = monthly ? "M1" : 86400000;
+    card.defaults.entity.xperiodalignment = "middle";
+  }
+  if (!monthly) {
+    card.layout.xaxis = {
+      rangeselector: {
+        // "y" quoted in YAML land; as a JS string key it is unambiguous
+        y: 1.15,
+        buttons: [
+          { count: 7, step: "day", label: "7j" },
+          { count: 30, step: "day", label: "30j" },
+          { count: 90, step: "day", label: "90j" },
+        ],
+      },
+    };
+  }
+  return card;
+}
+
+/** Built-in fallback for energy bars when Plotly is absent: statistics-graph
+ *  (only entities WITH long-term stats are eligible; without any, emit
+ *  history-graph of the raw indexes as a last resort).
+ */
+function builtinEnergyCard(ctx, traces, { monthly = false } = {}) {
+  const { hass, t } = ctx;
+  const withStats = traces.filter((tr) => hasLongTermStats(hass, tr.entity));
+  if (withStats.length) {
+    return {
+      type: "statistics-graph",
+      title: monthly ? t("card.monthly_energy") : t("card.daily_energy"),
+      chart_type: "bar",
+      period: monthly ? "month" : "day",
+      stat_types: ["change"],
+      days_to_show: monthly ? 365 : 30,
+      entities: withStats.map((tr) => tr.entity),
+    };
+  }
+  if (!traces.length) return null;
+  return {
+    type: "history-graph",
+    title: monthly ? t("card.monthly_energy") : t("card.daily_energy"),
+    hours_to_show: monthly ? 720 : 168,
+    entities: traces.map((tr) => ({ entity: tr.entity, name: tr.name })),
+  };
+}
+
+/** Monthly cost card (Plotly only, DESIGN §4.4 card 3): per-trace
+ *  delta -> multiply(price) -> store_var, plus a synthetic text trace that sums
+ *  vars + monthly subscription. Emitted only when prices are configured & valid
+ *  AND every priced index has sum-capable long-term statistics: the Total
+ *  trace's `vars.cost_N.ys[i]` sum requires every trace to share one x-grid
+ *  (research-plotly §6c), and a raw-resample "1M" grid drifts off calendar
+ *  months — so no mixed or all-raw variant is emitted (the energy view shows a
+ *  needs-statistics note instead).
+ */
+function plotlyCostCard(ctx, traces) {
+  const { options, hass, t } = ctx;
+  const prices = options.prices || {};
+  const priceFor = (i, prop) => {
+    switch (ctx.discovery.tariff) {
+      case "tempo": {
+        const tp = prices.tempo || {};
+        const keys = ["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"];
+        const n = /tier(\d+)/.exec(prop);
+        return n ? Number(tp[keys[Number(n[1]) - 1]]) : NaN;
+      }
+      case "hchp": {
+        const n = /tier(\d+)/.exec(prop);
+        if (!n) return NaN;
+        return Number(n[1]) % 2 === 1 ? Number(prices.hc) : Number(prices.hp);
+      }
+      case "hchp+": {
+        // Super-creuses tiers 3-6 are NOT plain HC/HP registers
+        // (research-zlinky-tic §8) — pricing them by parity would silently
+        // mislabel/misprice; only EASF01/02 are costed for this tariff.
+        const n = /tier(\d+)/.exec(prop);
+        if (!n || Number(n[1]) > 2) return NaN;
+        return Number(n[1]) % 2 === 1 ? Number(prices.hc) : Number(prices.hp);
+      }
+      default:
+        return Number(prices.base);
+    }
+  };
+  const priced = traces
+    .map((tr, i) => ({ ...tr, price: priceFor(i, tr.prop) }))
+    .filter((tr) => Number.isFinite(tr.price));
+  // Returns { card, reason } so the energy view can explain WHY the card is
+  // absent instead of dropping it silently (e.g. prices.hc/hp configured while
+  // the detected tariff is tempo -> every price is NaN).
+  if (!priced.length) return { card: null, reason: traces.length ? "no_priced" : null };
+  if (!priced.every((tr) => hasLongTermStats(hass, tr.entity))) {
+    return { card: null, reason: "no_stats" }; // see docstring
+  }
+
+  const entities = [];
+  const varNames = [];
+  priced.forEach((tr, i) => {
+    const varName = `cost_${i}`;
+    varNames.push(varName);
+    entities.push({
+      entity: tr.entity,
+      name: `${tr.name} (${tr.price} €/kWh)`,
+      type: "bar",
+      marker: { color: tr.color },
+      statistic: "sum",
+      period: "month", // all source traces share period: month so ys indexes align
+      filters: ["delta", { multiply: tr.price }, { store_var: varName }],
+    });
+  });
+  const sub = Number(prices.subscription_monthly) || 0;
+  const sumExpr = varNames.map((v) => `vars.${v}.ys[i]`).join(" + ") + (sub ? ` + ${sub}` : "");
+  // Total: synthetic text trace AFTER all store_var traces (top-to-bottom eval)
+  const total = {
+    entity: priced[0].entity,
+    name: t("card.total"),
+    type: "scatter",
+    mode: "text",
+    textposition: "top center",
+    texttemplate: "<b>%{y:.0f} €</b>",
+    showlegend: false,
+    hoverinfo: "skip",
+    // hoverinfo:skip alone loses to the hovertemplate injected by
+    // defaults.entity (deep-merged, takes precedence in Plotly) — null it out
+    // explicitly (research-plotly example (c)).
+    hovertemplate: null,
+    cliponaxis: false,
+    statistic: "sum",
+    period: "month",
+    filters: ["delta", { map_y_numbers: sumExpr }],
+  };
+  entities.push(total);
+
+  return { card: {
+    type: "custom:plotly-graph",
+    title: t("card.monthly_cost"),
+    hours_to_show: "13M",
+    refresh_interval: 0,
+    layout: {
+      barmode: "stack",
+      hovermode: "x unified",
+      yaxis: { title: "€", rangemode: "tozero", tickformat: ".0f" },
+    },
+    defaults: {
+      entity: {
+        xperiod: "M1",
+        xperiodalignment: "middle",
+        unit_of_measurement: "€", // one shared auto-assigned y-axis
+        hovertemplate: "%{y:.2f} €<extra>%{fullData.name}</extra>",
+      },
+      yaxes: { fixedrange: true },
+    },
+    entities,
+  } };
+}
+
+/** entities card from [{prop|entity, name}] rows; omits unresolved rows and
+ *  returns null when nothing resolved.
+ */
+function entitiesCard(ctx, title, rows) {
+  const m = ctx.discovery.map;
+  const resolved = rows
+    .map((r) => {
+      const entity = r.entity ?? m[r.prop];
+      return entity ? { entity, name: r.name } : null;
+    })
+    .filter(Boolean);
+  if (!resolved.length) return null;
+  return { type: "entities", title, entities: resolved };
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 8 — view strategies
+ * ════════════════════════════════════════════════════════════════════════ */
+
+export class ZlinkyOverviewViewStrategy {
+  static async generate(config, hass) {
+    const ctx = await getContext(config, hass);
+    const { discovery: d, options, t } = ctx;
+    const blocked = setupBlockerView(ctx);
+    if (blocked) return blocked;
+
+    // v1.3 layout (§1): S0 warnings (heading-less, full-width row) ->
+    // S1 Ma puissance -> S2 Mon tarif -> S3 Mon énergie (absorbs the records)
+    // -> S4 Mon compteur. Masonry (use_sections: false) keeps the same flat
+    // order without headings.
+    const warnCards = [];
+    const { warnings } = validateOptions(options, t);
+    for (const w of warnings) warnCards.push(markdownWarning(t, w));
+    if (!d.pinned && d.candidates && d.candidates.length > 1) {
+      warnCards.push(markdownWarning(t, t("warn.multi_device", { list: d.candidates.map((c) => `\`${c}\``).join(", ") })));
+    }
+    warnCards.push(depsWarningCard(ctx));
+
+    // S1 — Ma puissance: gauge ALWAYS (B2) + mushroom big number beside it,
+    //      the expl.sinsts caption, then the filled-area 24 h hero graph.
+    const bigNumber = bigNumberPowerCard(ctx);
+    const liveCards = [gaugeCard(ctx, { half: Boolean(bigNumber) }), bigNumber].filter(Boolean);
+    if (liveCards.length) liveCards.push(captionCard(ctx, t("expl.sinsts")));
+    liveCards.push(...withCaption(ctx, heroPowerGraphCard(ctx), t("expl.power_total")));
+    // producer: injected power mirror stays with the live group
+    if (d.isProducer && d.map.injected_v_a) {
+      liveCards.push(
+        ...withCaption(ctx, sparklineCard(ctx, {
+          name: t("card.injected_24h"),
+          icon: "mdi:solar-power",
+          series: [{ entity: d.map.injected_v_a }],
+          unit: "VA",
+          extra: { points_per_hour: 30, aggregate_func: "max", line_width: 2, height: 120, lower_bound: 0 },
+        }), t("expl.injected"))
+      );
+    }
+    const liveBadges = d.map.available_power
+      ? [{
+          type: "entity",
+          entity: d.map.available_power,
+          name: t("badge.subscription"),
+          icon: "mdi:file-sign",
+          state_content: ["name", "state"],
+          tap_action: { action: "more-info" },
+        }]
+      : [];
+
+    // S2 — Mon tarif: Tempo hero (RTE Tempo source of truth) or tariff badge.
+    //      STGE stays the fallback: tempo WITHOUT RTE keeps the STGE-decoded
+    //      markdown badge (now carrying the LTARF color accent).
+    const tariffCards = [];
+    const hero = tempoHeroCards(ctx);
+    if (hero) {
+      tariffCards.push(...hero);
+      if (d.tariff === "tempo") tariffCards.push(captionCard(ctx, t("expl.tempo_hero")));
+      tariffCards.push((ctx.deps.mushroom ? mushroomContractCard(ctx) : null) ?? tariffBadgeJinja(ctx, true));
+    } else if (ctx.deps.mushroom && d.tariff !== "tempo") {
+      tariffCards.push(mushroomContractCard(ctx) ?? tariffBadgeJinja(ctx));
+    } else {
+      tariffCards.push(tariffBadgeJinja(ctx));
+      if (d.tariff === "tempo") tariffCards.push(captionCard(ctx, t("expl.tempo_hero")));
+    }
+    const tariffBadgeEntity = d.map.current_price || d.map.current_tarif;
+    const tariffBadges = tariffBadgeEntity
+      ? [{ type: "entity", entity: tariffBadgeEntity, icon: "mdi:tag-text-outline", state_content: ["state"], tap_action: { action: "more-info" } }]
+      : [];
+
+    // S3 — Mon énergie: today / this month (+ producer EAIT change) + records
+    const energyCards = withCaption(ctx, todayEnergyCards(ctx), t("expl.energy_today"));
+    if (d.isProducer && d.map.current_summ_received && hasLongTermStats(hass, d.map.current_summ_received)) {
+      energyCards.push({
+        type: "statistic",
+        entity: d.map.current_summ_received,
+        name: t("card.injected_today"),
+        stat_type: "change",
+        period: { calendar: { period: "day" } },
+        grid_options: { columns: "full" },
+      });
+    }
+    energyCards.push(...(overviewRecordsRow(ctx) ?? []));
+    const energyBadges = d.map.current_summ_delivered
+      ? [{
+          type: "entity",
+          entity: d.map.current_summ_delivered,
+          name: t("badge.index"),
+          icon: "mdi:counter",
+          state_content: ["name", "state"],
+          tap_action: { action: "more-info" },
+        }]
+      : [];
+
+    // S4 — Mon compteur: STGE chips + relay synthesis (mushroom) or the
+    //      compact emoji markdown; the full STGE table / 8-line relay list
+    //      live in Details.
+    const meterCards = [
+      ...withCaption(ctx, meterChipsCard(ctx) ?? meterCompactMarkdown(ctx), t("expl.meter_chips")),
+      missingEntitiesCard(ctx, ["apparent_power", "current_summ_delivered", "current_price", "status_register"]
+        .filter((p) => !(p === "apparent_power" && d.powerEntity))),
+    ];
+
+    return wrapView([
+      { column_span: 3, cards: warnCards },
+      { heading: t("head.live"), icon: "mdi:flash", badges: liveBadges, cards: liveCards },
+      { heading: t("head.tariff"), icon: "mdi:tag-outline", badges: tariffBadges, cards: tariffCards },
+      { heading: t("head.energy"), icon: "mdi:lightning-bolt", badges: energyBadges, cards: energyCards },
+      { heading: t("head.meter"), icon: "mdi:meter-electric", cards: meterCards },
+    ], options);
+  }
+}
+
+export class ZlinkyPowerViewStrategy {
+  static async generate(config, hass) {
+    const ctx = await getContext(config, hass);
+    const { discovery: d, options, t } = ctx;
+    const blocked = setupBlockerView(ctx);
+    if (blocked) return blocked;
+    const m = d.map;
+
+    // v1.3 groups: S1 En direct / S2 Qualité du réseau / S3 Mes records.
+    // No card_mod on any graph card — captions only (static, R2: 0 Jinja
+    // card_mod styles on this view).
+
+    // S1 — "Conso live (6 h)" points graph (D2a) first, then the load curve
+    //      today vs yesterday. Mono: the standalone CCASN sparkline is
+    //      dropped (CCASN is now the second Conso live trace); tri keeps it.
+    const liveCards = [];
+    liveCards.push(...withCaption(ctx, consoLiveCard(ctx), t(d.isTri ? "expl.conso_live_tri" : "expl.conso_live")));
+    liveCards.push(...withCaption(ctx, loadCurveCard(ctx), t("expl.power_vs_yesterday")));
+    if (m.active_power && d.isTri) {
+      liveCards.push(
+        ...withCaption(ctx, sparklineCard(ctx, {
+          name: t("card.load_curve_human"),
+          icon: "mdi:chart-line",
+          series: [{ entity: m.active_power }],
+          unit: "W",
+          extra: { points_per_hour: 2, aggregate_func: "last", smoothing: false, lower_bound: 0 },
+        }), t("expl.load_curve"))
+      );
+    }
+
+    // S2 — current sparkline (mono: IRMS1; tri: IRMS1/2/3)
+    const currentSeries = d.isTri
+      ? [
+          { entity: m.rms_current, name: "L1", color: PHASE_COLORS[0] },
+          { entity: m.rms_current_ph_b, name: "L2", color: PHASE_COLORS[1] },
+          { entity: m.rms_current_ph_c, name: "L3", color: PHASE_COLORS[2] },
+        ]
+      : [{ entity: m.rms_current }];
+    const gridCards = [];
+    gridCards.push(
+      ...withCaption(ctx, sparklineCard(ctx, {
+        name: t("card.current_24h"),
+        icon: "mdi:current-ac",
+        series: currentSeries,
+        unit: "A",
+        extra: {
+          points_per_hour: 12,
+          aggregate_func: "max",
+          lower_bound: 0,
+          show: { fill: false, legend: true },
+        },
+      }), t("expl.current"))
+    );
+
+    // voltage sparkline (soft bounds QUOTED as strings — bare ~ is YAML null)
+    const voltageSeries = d.isTri
+      ? [
+          { entity: m.rms_voltage, name: "L1", color: PHASE_COLORS[0] },
+          { entity: m.rms_voltage_ph_b, name: "L2", color: PHASE_COLORS[1] },
+          { entity: m.rms_voltage_ph_c, name: "L3", color: PHASE_COLORS[2] },
+        ]
+      : [{ entity: m.rms_voltage }];
+    gridCards.push(
+      ...withCaption(ctx, sparklineCard(ctx, {
+        name: t("card.voltage_24h"),
+        icon: "mdi:sine-wave",
+        series: voltageSeries,
+        unit: "V",
+        extra: {
+          points_per_hour: 12,
+          aggregate_func: "avg",
+          lower_bound: "~225",
+          upper_bound: "~245",
+          min_bound_range: 10,
+          show: { fill: false },
+        },
+      }), t("expl.voltage"))
+    );
+
+    // S3 — records (mono naming; tri per-phase records live in the Phases view)
+    const recordCards = [];
+    if (!d.isTri) {
+      recordCards.push(
+        ...withCaption(ctx, entitiesCard(ctx, t("card.records"), [
+          { prop: "active_power_max", name: `SMAXSN — ${t("row.pmax_day")} (VA)` },
+          { prop: "drawn_v_a_max_n1", name: `SMAXSN-1 — ${t("row.pmax_yesterday")} (VA)` },
+          { prop: "average_rms_voltage_meas_period", name: `UMOY1 — ${t("row.mean_voltage")} (V)` },
+          { prop: "power_threshold", name: `PCOUP — ${t("row.cutoff_power")} (kVA)` },
+        ]), t("expl.records_power"))
+      );
+    }
+    return wrapView([
+      { heading: t("head.live_now"), icon: "mdi:pulse", cards: liveCards },
+      { heading: t("head.grid_quality"), icon: "mdi:sine-wave", cards: gridCards },
+      { heading: t("head.records"), icon: "mdi:trophy", cards: recordCards },
+      { cards: [missingEntitiesCard(ctx, ["active_power", "rms_current", "rms_voltage"])] },
+    ], options);
+  }
+}
+
+export class ZlinkyPhasesViewStrategy {
+  static async generate(config, hass) {
+    const ctx = await getContext(config, hass);
+    const { discovery: d, options, t } = ctx;
+    const blocked = setupBlockerView(ctx);
+    if (blocked) return blocked;
+    const m = d.map;
+    const cards = [];
+
+    // 0 — v1.3: Conso live per phase (total + phases 1/2/3, points)
+    const liveCards = withCaption(ctx, consoLiveCard(ctx), t("expl.conso_live_tri"));
+
+    // 1 — voltage per phase (URMS1 property has NO _ph_a suffix)
+    cards.push(
+      sparklineCard(ctx, {
+        name: t("card.voltage_by_phase"),
+        icon: "mdi:sine-wave",
+        series: [
+          { entity: m.rms_voltage, name: "L1", color: PHASE_COLORS[0] },
+          { entity: m.rms_voltage_ph_b, name: "L2", color: PHASE_COLORS[1] },
+          { entity: m.rms_voltage_ph_c, name: "L3", color: PHASE_COLORS[2] },
+        ],
+        unit: "V",
+        hours: 12,
+        extra: {
+          points_per_hour: 12,
+          aggregate_func: "avg",
+          line_width: 2,
+          height: 140,
+          lower_bound: "~225",
+          upper_bound: "~245",
+          min_bound_range: 10,
+          show: { labels: true, legend: true, fill: false, points: "hover", state: false },
+        },
+      })
+    );
+
+    // 2 — current per phase
+    cards.push(
+      sparklineCard(ctx, {
+        name: t("card.current_by_phase"),
+        icon: "mdi:current-ac",
+        series: [
+          { entity: m.rms_current, name: "L1", color: PHASE_COLORS[0] },
+          { entity: m.rms_current_ph_b, name: "L2", color: PHASE_COLORS[1] },
+          { entity: m.rms_current_ph_c, name: "L3", color: PHASE_COLORS[2] },
+        ],
+        unit: "A",
+        extra: {
+          points_per_hour: 12,
+          aggregate_func: "max",
+          lower_bound: 0,
+          show: { extrema: true, legend: true, fill: false },
+        },
+      })
+    );
+
+    // 3 — apparent power per phase + total on secondary axis (balance check)
+    const [p1, p2, p3] = d.phasePowerEntities || [];
+    const balanceSeries = [
+      { entity: p1, name: "L1", color: PHASE_COLORS[0] },
+      { entity: p2, name: "L2", color: PHASE_COLORS[1] },
+      { entity: p3, name: "L3", color: PHASE_COLORS[2] },
+    ];
+    if (d.powerEntity && d.powerEntity !== p1) {
+      balanceSeries.push({
+        entity: d.powerEntity,
+        name: t("trace.total"),
+        color: "gray",
+        extra: { y_axis: "secondary", show_fill: false, show_legend: false },
+      });
+    }
+    cards.push(
+      sparklineCard(ctx, {
+        name: t("card.power_by_phase"),
+        icon: "mdi:scale-balance",
+        series: balanceSeries,
+        unit: "VA",
+        extra: {
+          points_per_hour: 12,
+          aggregate_func: "max",
+          lower_bound: 0,
+          lower_bound_secondary: 0,
+          show: { legend: true, fill: false, labels_secondary: true },
+        },
+      })
+    );
+
+    // 4 — per-phase records (UMOY2 = "measure_period" oddity encoded in PROPERTIES)
+    const recordCards = [
+      entitiesCard(ctx, t("card.records_by_phase"), [
+        { prop: "active_power_max", name: `SMAXSN1 — ${t("row.pmax_day")} L1 (VA)` },
+        { prop: "active_power_max_ph_b", name: `SMAXSN2 — ${t("row.pmax_day")} L2 (VA)` },
+        { prop: "active_power_max_ph_c", name: `SMAXSN3 — ${t("row.pmax_day")} L3 (VA)` },
+        { prop: "drawn_v_a_max_n1", name: `SMAXSN1-1 — ${t("row.pmax_yesterday")} L1 (VA)` },
+        { prop: "drawn_v_a_max_n1_p2", name: `SMAXSN2-1 — ${t("row.pmax_yesterday")} L2 (VA)` },
+        { prop: "drawn_v_a_max_n1_p3", name: `SMAXSN3-1 — ${t("row.pmax_yesterday")} L3 (VA)` },
+        { prop: "average_rms_voltage_meas_period", name: `UMOY1 — ${t("row.mean_voltage")} L1 (V)` },
+        { prop: "average_rms_voltage_measure_period_ph_b", name: `UMOY2 — ${t("row.mean_voltage")} L2 (V)` },
+        { prop: "average_rms_voltage_meas_period_ph_c", name: `UMOY3 — ${t("row.mean_voltage")} L3 (V)` },
+      ]),
+    ];
+    return wrapView([
+      { heading: t("head.phases_live"), icon: "mdi:pulse", cards: liveCards },
+      { heading: t("head.per_phase"), icon: "mdi:sine-wave", cards },
+      { heading: t("head.records_phase"), icon: "mdi:trophy", cards: recordCards },
+      { cards: [missingEntitiesCard(ctx, ["rms_voltage_ph_b", "rms_voltage_ph_c", "rms_current_ph_b", "rms_current_ph_c"])] },
+    ], options);
+  }
+}
+
+export class ZlinkyEnergyViewStrategy {
+  static async generate(config, hass) {
+    const ctx = await getContext(config, hass);
+    const { discovery: d, options, t } = ctx;
+    const blocked = setupBlockerView(ctx);
+    if (blocked) return blocked;
+    const traces = tariffTraces(ctx);
+
+    // v1.2 groups: S1 Jour par jour / S2 Mois par mois / S3 Le coût (only
+    // when a cost card or its warning is emitted). No card_mod on Plotly
+    // cards — captions only (R2: 0 Jinja card_mod styles on this view).
+    const dailyCaption =
+      d.tariff === "tempo" ? t("expl.daily_bars_tempo")
+      : (d.tariff === "hchp" || d.tariff === "hchp+") ? t("expl.daily_bars_hchp")
+      : t("expl.daily_bars_base");
+    const dailyCards = [];
+    const monthlyCards = [];
+    const costCards = [];
+
+    if (ctx.deps.plotly) {
+      dailyCards.push(...withCaption(ctx, plotlyEnergyCard(ctx, traces, { monthly: false }), dailyCaption));
+      // monthly Plotly card is null when any index lacks stats (resample "1M"
+      // would mis-bin calendar months) -> built-in fallback instead
+      monthlyCards.push(
+        ...withCaption(ctx,
+          plotlyEnergyCard(ctx, traces, { monthly: true }) ??
+            builtinEnergyCard(ctx, traces, { monthly: true }),
+          t("expl.monthly_bars"))
+      );
+      const { pricesValid } = validateOptions(options, t);
+      if (pricesValid) {
+        const { card: cost, reason } = plotlyCostCard(ctx, traces);
+        if (cost) costCards.push(...withCaption(ctx, cost, t("expl.cost")));
+        else if (reason === "no_stats") costCards.push(markdownWarning(t, t("warn.cost_needs_stats")));
+        else if (reason === "no_priced") {
+          costCards.push(markdownWarning(t, t("warn.prices_tariff_mismatch", { tariff: d.tariff })));
+        }
+      }
+    } else {
+      dailyCards.push(...withCaption(ctx, builtinEnergyCard(ctx, traces, { monthly: false }), dailyCaption));
+      monthlyCards.push(...withCaption(ctx, builtinEnergyCard(ctx, traces, { monthly: true }), t("expl.monthly_bars")));
+      if (options.prices) costCards.push(markdownWarning(t, t("warn.cost_needs_plotly")));
+    }
+    return wrapView([
+      { heading: t("head.day_by_day"), icon: "mdi:calendar-today", cards: dailyCards },
+      { heading: t("head.month_by_month"), icon: "mdi:calendar-month", cards: monthlyCards },
+      { heading: t("head.cost"), icon: "mdi:currency-eur", cards: costCards },
+      { cards: [missingEntitiesCard(ctx, traces.length ? [] : ["current_summ_delivered"])] },
+    ], options);
+  }
+}
+
+export class ZlinkyDetailsViewStrategy {
+  static async generate(config, hass) {
+    const ctx = await getContext(config, hass);
+    const { discovery: d, options, t } = ctx;
+    const blocked = setupBlockerView(ctx);
+    if (blocked) return blocked;
+    const m = d.map;
+    // v1.3: heading-less groups (identity, contract, Tempo cycle, prices,
+    // indexes, STGE, relays, records, messages, diagnostics) — every card
+    // already carries its own title, so no heading card is added; wrapView
+    // gives each group its own section (masonry: same flat order).
+    const groups = [];
+    const group = (...cards) => groups.push({ cards });
+
+    // 1 — meter identity card (v1.1 — pedagogic, every field explained)
+    group(identityCards(ctx));
+
+    // 2 — contract raw rows (PREF/PCOUP now live in the identity card)
+    group(
+      entitiesCard(ctx, t("group.contract"), [
+        { prop: "current_tarif", name: `NGTF — ${t("row.ngtf")}` },
+        { prop: "current_price", name: `LTARF — ${t("row.ltarf")}` },
+        { prop: "current_index_tarif", name: `NTARF — ${t("row.ntarf")}` },
+        { prop: "current_date", name: `DATE — ${t("row.date")}` },
+      ])
+    );
+
+    // 2b — Tempo cycle (tempo tariff + RTE Tempo present only)
+    group(tempoCycleCard(ctx));
+
+    // 2c — configured prices with the current period highlighted
+    group(pricesTableCard(ctx));
+
+    // 3 — supplier indexes, localized per tariff
+    const easfNames = {
+      tempo: [t("tempo.hc_bleu"), t("tempo.hp_bleu"), t("tempo.hc_blanc"), t("tempo.hp_blanc"), t("tempo.hc_rouge"), t("tempo.hp_rouge")],
+      hchp: [t("tariff.hc"), t("tariff.hp")],
+      "hchp+": [t("tariff.hc"), t("tariff.hp")],
+      base: [t("tariff.base")],
+    }[d.tariff] || [];
+    const easfRows = [{ prop: "current_summ_delivered", name: `EAST — ${t("row.east")}` }];
+    for (let n = 1; n <= 10; n++) {
+      const suffix = easfNames[n - 1] ? ` — ${easfNames[n - 1]}` : "";
+      easfRows.push({ prop: `current_tier${n}_summ_delivered`, name: `EASF${String(n).padStart(2, "0")}${suffix}` });
+    }
+    const indexCards = [entitiesCard(ctx, t("group.supplier_index"), easfRows)];
+
+    // 4 — distributor indexes (+ producer block)
+    indexCards.push(
+      entitiesCard(ctx, t("group.distributor_index"), [
+        { prop: "active_energy_out_d01", name: "EASD01" },
+        { prop: "active_energy_out_d02", name: "EASD02" },
+        { prop: "active_energy_out_d03", name: "EASD03" },
+        { prop: "active_energy_out_d04", name: "EASD04" },
+      ])
+    );
+    if (d.isProducer) {
+      indexCards.push(
+        entitiesCard(ctx, t("group.producer"), [
+          { prop: "current_summ_received", name: `EAIT — ${t("row.eait")}` },
+          { prop: "total_reactive_power", name: "ERQ1" },
+          { prop: "reactive_power", name: "ERQ2" },
+          { prop: "reactive_power_ph_b", name: "ERQ3" },
+          { prop: "reactive_power_ph_c", name: "ERQ4" },
+          { prop: "injected_v_a", name: `SINSTI — ${t("row.sinsti")} (VA)` },
+          { prop: "injected_v_a_max_n", name: "SMAXIN" },
+          { prop: "injected_v_a_max_n1", name: "SMAXIN-1" },
+          { prop: "injected_active_load_n", name: "CCAIN" },
+          { prop: "injected_active_load_n1", name: "CCAIN-1" },
+        ])
+      );
+    }
+
+    group(...indexCards);
+
+    // 5 — full STGE decode + the 8-line relay list (moved here from the
+    //     overview in v1.3, which now shows a one-line synthesis)
+    group(stgeFullDecodeJinja(ctx));
+    group(relaysJinja(ctx));
+
+    // 6 — records: pedagogic SMAXSN card (mono, % of PREF + explanation),
+    //     then the raw records & mobile peak rows (PJOURF+1 ->
+    //     days_profile_current_calendar: property names look swapped vs
+    //     labels; verbatim converter behavior). The SMAXSN rows are omitted
+    //     from the raw card when the pedagogic card already shows them.
+    const pedagogicRecords = recordsPedagogicCard(ctx);
+    const recordCards = [pedagogicRecords];
+    const smaxsnRows = pedagogicRecords
+      ? []
+      : [
+          { prop: "active_power_max", name: d.isTri ? "SMAXSN1 (VA)" : "SMAXSN (VA)" },
+          { prop: "drawn_v_a_max_n1", name: d.isTri ? "SMAXSN1-1 (VA)" : "SMAXSN-1 (VA)" },
+        ];
+    recordCards.push(
+      entitiesCard(ctx, t("group.records"), [
+        ...smaxsnRows,
+        { prop: "active_power_max_ph_b", name: "SMAXSN2 (VA)" },
+        { prop: "active_power_max_ph_c", name: "SMAXSN3 (VA)" },
+        { prop: "drawn_v_a_max_n1_p2", name: "SMAXSN2-1 (VA)" },
+        { prop: "drawn_v_a_max_n1_p3", name: "SMAXSN3-1 (VA)" },
+        { prop: "start_mobile_point1", name: "DPM1" },
+        { prop: "start_mobile_point2", name: "DPM2" },
+        { prop: "start_mobile_point3", name: "DPM3" },
+        { prop: "stop_mobile_point1", name: "FPM1" },
+        { prop: "stop_mobile_point2", name: "FPM2" },
+        { prop: "stop_mobile_point3", name: "FPM3" },
+        { prop: "days_number_current_calendar", name: "NJOURF" },
+        { prop: "days_number_next_calendar", name: "NJOURF+1" },
+        { prop: "days_profile_current_calendar", name: "PJOURF+1" },
+        { prop: "days_profile_next_calendar", name: "PPOINTE1" },
+      ])
+    );
+    group(...recordCards);
+
+    // 7 — messages
+    group(
+      entitiesCard(ctx, t("group.messages"), [
+        { prop: "message1", name: "MSG1" },
+        { prop: "message2", name: "MSG2" },
+      ])
+    );
+
+    // 8 — diagnostics hints
+    const diag = [];
+    const easfSample = stateOf(hass, m.current_tier1_summ_delivered) ?? stateOf(hass, m.current_summ_delivered);
+    // z2m's DEFAULT kWh_precision is 2 (e.g. "11078.68"), which already loses
+    // daily-delta precision — hint whenever a numeric index shows FEWER than 3
+    // decimal places, not only on pure integers.
+    const mDec = /^\d+(?:\.(\d+))?$/.exec(String(easfSample ?? ""));
+    if (mDec && (mDec[1] ?? "").length < 3) {
+      diag.push(t("diag.precision"));
+    }
+    diag.push(t("diag.poll"));
+    if (d.missing.length) diag.push(t("diag.missing", { list: d.missing.map((p) => `\`${p}\``).join(", ") }));
+    group({ type: "markdown", title: t("group.diagnostics"), content: diag.join("\n") });
+
+    return wrapView(groups, options);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 9 — dashboard strategy
+ * ════════════════════════════════════════════════════════════════════════ */
+
+export class ZlinkyDashboardStrategy {
+  static noEditor = true; // v1: YAML options only (DESIGN §1)
+
+  static async generate(config, hass) {
+    const options = config ?? {};
+    const lang = options.language === "en" ? "en" : "fr";
+    const t = makeT(lang);
+
+    const discovery = await discover(hass, options);
+    discovery.deps = await detectDeps(options);
+
+    // Failure modes: single "setup" view with a localized markdown explainer —
+    // no crash, no red error cards (DESIGN §3.5).
+    if (!discovery.found) {
+      return {
+        title: options.title ?? "Linky",
+        views: [
+          {
+            title: t("view.setup"),
+            path: "installation",
+            icon: "mdi:alert-circle-outline",
+            cards: [markdownWarning(t, setupFailureBody(discovery, t))],
+          },
+        ],
+      };
+    }
+    if (discovery.isHistorique && !discovery.isStandard) {
+      return {
+        title: options.title ?? "Linky",
+        views: [
+          {
+            title: t("view.setup"),
+            path: "installation",
+            icon: "mdi:alert-circle-outline",
+            cards: [markdownWarning(t, `${t("warn.historique_title")}\n\n${t("warn.historique_body")}`)],
+          },
+        ],
+      };
+    }
+
+    const viewsOpt = options.views || {};
+    const nested = (type) => ({ type, discovery, options });
+    const views = [
+      {
+        title: t("view.overview"),
+        path: "apercu",
+        icon: "mdi:home-lightning-bolt",
+        strategy: nested("custom:zlinky-overview"),
+      },
+      {
+        title: t("view.power"),
+        path: "puissance",
+        icon: "mdi:flash",
+        strategy: nested("custom:zlinky-power"),
+      },
+    ];
+    if (discovery.isTri) {
+      views.push({
+        title: t("view.phases"),
+        path: "phases",
+        icon: "mdi:sine-wave",
+        strategy: nested("custom:zlinky-phases"),
+      });
+    }
+    if (viewsOpt.energy !== false) {
+      views.push({
+        title: t("view.energy"),
+        path: "energie",
+        icon: "mdi:lightning-bolt",
+        strategy: nested("custom:zlinky-energy"),
+      });
+    }
+    if (viewsOpt.details !== false) {
+      views.push({
+        title: t("view.details"),
+        path: "compteur",
+        icon: "mdi:meter-electric",
+        strategy: nested("custom:zlinky-details"),
+      });
+    }
+    return { title: options.title ?? "Linky", views };
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+ * SECTION 10 — registration + version banner
+ * ════════════════════════════════════════════════════════════════════════ */
+
+const REGISTRATIONS = [
+  ["ll-strategy-dashboard-zlinky", ZlinkyDashboardStrategy],
+  ["ll-strategy-view-zlinky-overview", ZlinkyOverviewViewStrategy],
+  ["ll-strategy-view-zlinky-power", ZlinkyPowerViewStrategy],
+  ["ll-strategy-view-zlinky-phases", ZlinkyPhasesViewStrategy],
+  ["ll-strategy-view-zlinky-energy", ZlinkyEnergyViewStrategy],
+  ["ll-strategy-view-zlinky-details", ZlinkyDetailsViewStrategy],
+];
+
+if (typeof customElements !== "undefined") {
+  for (const [tag, cls] of REGISTRATIONS) {
+    if (!customElements.get(tag)) customElements.define(tag, cls);
+  }
+}
+
+if (typeof console !== "undefined") {
+  console.info(
+    `%c ZLINKY-ONE %c v${VERSION} `,
+    "background:#03a9f4;color:#fff;font-weight:bold;border-radius:3px 0 0 3px;padding:1px 4px",
+    "background:#37474f;color:#fff;border-radius:0 3px 3px 0;padding:1px 4px"
+  );
+}

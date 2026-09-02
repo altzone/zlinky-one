@@ -1,0 +1,564 @@
+{
+  "description": "Synthetic three-phase HC/HP install, z2m property-style entity naming.",
+  "deps": {
+    "mini-graph-card": true,
+    "plotly-graph": true
+  },
+  "config": {
+    "prices": {
+      "hc": 0.2068,
+      "hp": 0.27,
+      "subscription_monthly": 12.86
+    }
+  },
+  "devices": [
+    {
+      "id": "cc001122334455667788990011223344",
+      "manufacturer": "LiXee",
+      "model": "Lixee ZLinky",
+      "model_id": "ZLinky_TIC",
+      "name": "linky tri",
+      "sw_version": "4000-0017"
+    }
+  ],
+  "entity_registry": [
+    {
+      "entity_id": "sensor.linky_tri_total_apparent_power",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_total_apparent_power_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "total_apparent_power"
+    },
+    {
+      "entity_id": "sensor.linky_tri_apparent_power",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_apparent_power_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "apparent_power"
+    },
+    {
+      "entity_id": "sensor.linky_tri_apparent_power_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_apparent_power_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "apparent_power_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_apparent_power_ph_c",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_apparent_power_ph_c_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "apparent_power_ph_c"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_voltage",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_voltage_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_voltage"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_voltage_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_voltage_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_voltage_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_voltage_ph_c",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_voltage_ph_c_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_voltage_ph_c"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_current",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_current_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_current"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_current_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_current_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_current_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_rms_current_ph_c",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_rms_current_ph_c_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "rms_current_ph_c"
+    },
+    {
+      "entity_id": "sensor.linky_tri_average_rms_voltage_meas_period",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_average_rms_voltage_meas_period_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "average_rms_voltage_meas_period"
+    },
+    {
+      "entity_id": "sensor.linky_tri_average_rms_voltage_measure_period_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_average_rms_voltage_measure_period_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "average_rms_voltage_measure_period_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_average_rms_voltage_meas_period_ph_c",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_average_rms_voltage_meas_period_ph_c_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "average_rms_voltage_meas_period_ph_c"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_power",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_power_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_power"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_power_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_power_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_power_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_summ_delivered",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_summ_delivered_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_summ_delivered"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_tier1_summ_delivered",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_tier1_summ_delivered_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_tier1_summ_delivered"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_tier2_summ_delivered",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_tier2_summ_delivered_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_tier2_summ_delivered"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_energy_out_d01",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_energy_out_d01_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_energy_out_d01"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_energy_out_d02",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_energy_out_d02_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_energy_out_d02"
+    },
+    {
+      "entity_id": "sensor.linky_tri_meter_serial_number",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_meter_serial_number_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "meter_serial_number"
+    },
+    {
+      "entity_id": "sensor.linky_tri_site_id",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_site_id_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "site_id"
+    },
+    {
+      "entity_id": "sensor.linky_tri_available_power",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_available_power_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "available_power"
+    },
+    {
+      "entity_id": "sensor.linky_tri_power_threshold",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_power_threshold_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "power_threshold"
+    },
+    {
+      "entity_id": "sensor.linky_tri_software_revision",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_software_revision_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "software_revision"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_index_tarif",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_index_tarif_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_index_tarif"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_price",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_price_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_price"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_tarif",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_tarif_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_tarif"
+    },
+    {
+      "entity_id": "sensor.linky_tri_status_register",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_status_register_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "status_register"
+    },
+    {
+      "entity_id": "sensor.linky_tri_relais",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_relais_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "relais"
+    },
+    {
+      "entity_id": "sensor.linky_tri_message1",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_message1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "message1"
+    },
+    {
+      "entity_id": "sensor.linky_tri_current_date",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_current_date_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "current_date"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_power_max",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_power_max_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_power_max"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_power_max_ph_b",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_power_max_ph_b_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_power_max_ph_b"
+    },
+    {
+      "entity_id": "sensor.linky_tri_active_power_max_ph_c",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_active_power_max_ph_c_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "active_power_max_ph_c"
+    },
+    {
+      "entity_id": "sensor.linky_tri_drawn_v_a_max_n1",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_drawn_v_a_max_n1_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "drawn_v_a_max_n1"
+    },
+    {
+      "entity_id": "sensor.linky_tri_drawn_v_a_max_n1_p2",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_drawn_v_a_max_n1_p2_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "drawn_v_a_max_n1_p2"
+    },
+    {
+      "entity_id": "sensor.linky_tri_drawn_v_a_max_n1_p3",
+      "device_id": "cc001122334455667788990011223344",
+      "unique_id": "0x00158d0001111111_drawn_v_a_max_n1_p3_zigbee2mqtt",
+      "platform": "mqtt",
+      "disabled_by": null,
+      "original_name": "drawn_v_a_max_n1_p3"
+    }
+  ],
+  "states": {
+    "sensor.linky_tri_total_apparent_power": {
+      "state": "2450",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "device_class": "apparent_power"
+      }
+    },
+    "sensor.linky_tri_apparent_power": {
+      "state": "800",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "device_class": "apparent_power"
+      }
+    },
+    "sensor.linky_tri_apparent_power_ph_b": {
+      "state": "750",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "device_class": "apparent_power"
+      }
+    },
+    "sensor.linky_tri_apparent_power_ph_c": {
+      "state": "900",
+      "attributes": {
+        "unit_of_measurement": "VA",
+        "device_class": "apparent_power"
+      }
+    },
+    "sensor.linky_tri_rms_voltage": {
+      "state": "236",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_rms_voltage_ph_b": {
+      "state": "237",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_rms_voltage_ph_c": {
+      "state": "239",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_rms_current": {
+      "state": "3",
+      "attributes": {
+        "unit_of_measurement": "A",
+        "state_class": "measurement",
+        "device_class": "current"
+      }
+    },
+    "sensor.linky_tri_rms_current_ph_b": {
+      "state": "3",
+      "attributes": {
+        "unit_of_measurement": "A",
+        "state_class": "measurement",
+        "device_class": "current"
+      }
+    },
+    "sensor.linky_tri_rms_current_ph_c": {
+      "state": "4",
+      "attributes": {
+        "unit_of_measurement": "A",
+        "state_class": "measurement",
+        "device_class": "current"
+      }
+    },
+    "sensor.linky_tri_average_rms_voltage_meas_period": {
+      "state": "236",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_average_rms_voltage_measure_period_ph_b": {
+      "state": "237",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_average_rms_voltage_meas_period_ph_c": {
+      "state": "238",
+      "attributes": {
+        "unit_of_measurement": "V"
+      }
+    },
+    "sensor.linky_tri_active_power": {
+      "state": "1900",
+      "attributes": {
+        "unit_of_measurement": "W",
+        "state_class": "measurement",
+        "device_class": "power"
+      }
+    },
+    "sensor.linky_tri_active_power_ph_b": {
+      "state": "1750",
+      "attributes": {
+        "unit_of_measurement": "W",
+        "state_class": "measurement",
+        "device_class": "power"
+      }
+    },
+    "sensor.linky_tri_current_summ_delivered": {
+      "state": "12345.678",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_tri_current_tier1_summ_delivered": {
+      "state": "8000.123",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_tri_current_tier2_summ_delivered": {
+      "state": "4345.555",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_tri_active_energy_out_d01": {
+      "state": "8000.1",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_tri_active_energy_out_d02": {
+      "state": "4345.5",
+      "attributes": {
+        "unit_of_measurement": "kWh",
+        "state_class": "total_increasing",
+        "device_class": "energy"
+      }
+    },
+    "sensor.linky_tri_meter_serial_number": {
+      "state": "811111111111",
+      "attributes": {}
+    },
+    "sensor.linky_tri_site_id": {
+      "state": "01234567890123",
+      "attributes": {}
+    },
+    "sensor.linky_tri_available_power": {
+      "state": "9",
+      "attributes": {
+        "unit_of_measurement": "kVA"
+      }
+    },
+    "sensor.linky_tri_power_threshold": {
+      "state": "9",
+      "attributes": {
+        "unit_of_measurement": "kVA"
+      }
+    },
+    "sensor.linky_tri_software_revision": {
+      "state": "2",
+      "attributes": {}
+    },
+    "sensor.linky_tri_current_index_tarif": {
+      "state": "1",
+      "attributes": {}
+    },
+    "sensor.linky_tri_current_price": {
+      "state": "HEURE CREUSE",
+      "attributes": {}
+    },
+    "sensor.linky_tri_current_tarif": {
+      "state": "H PLEINE/CREUSE",
+      "attributes": {}
+    },
+    "sensor.linky_tri_status_register": {
+      "state": "003A0001",
+      "attributes": {}
+    },
+    "sensor.linky_tri_relais": {
+      "state": "0",
+      "attributes": {}
+    },
+    "sensor.linky_tri_message1": {
+      "state": "PAS DE MESSAGE",
+      "attributes": {}
+    },
+    "sensor.linky_tri_current_date": {
+      "state": "E260831120000",
+      "attributes": {}
+    },
+    "sensor.linky_tri_active_power_max": {
+      "state": "4200",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_tri_active_power_max_ph_b": {
+      "state": "3900",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_tri_active_power_max_ph_c": {
+      "state": "4400",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_tri_drawn_v_a_max_n1": {
+      "state": "3100",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_tri_drawn_v_a_max_n1_p2": {
+      "state": "2900",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    },
+    "sensor.linky_tri_drawn_v_a_max_n1_p3": {
+      "state": "3300",
+      "attributes": {
+        "unit_of_measurement": "VA"
+      }
+    }
+  }
+}

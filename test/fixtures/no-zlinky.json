@@ -1,0 +1,32 @@
+{
+  "description": "No LiXee device at all — dashboard must degrade to a single setup view.",
+  "deps": {
+    "mini-graph-card": true,
+    "plotly-graph": true
+  },
+  "config": {},
+  "devices": [
+    {
+      "id": "1234",
+      "manufacturer": "Signify",
+      "model": "Hue bulb",
+      "model_id": "LCT015",
+      "name": "Salon"
+    }
+  ],
+  "entity_registry": [
+    {
+      "entity_id": "light.salon",
+      "device_id": "1234",
+      "unique_id": "hue-1",
+      "platform": "hue",
+      "disabled_by": null
+    }
+  ],
+  "states": {
+    "light.salon": {
+      "state": "on",
+      "attributes": {}
+    }
+  }
+}

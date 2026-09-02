@@ -1,0 +1,7 @@
+{
+  "name": "ZLinky One Dashboard",
+  "filename": "zlinky-dashboard.js",
+  "render_readme": true,
+  "homeassistant": "2024.11.0",
+  "country": ["FR"]
+}

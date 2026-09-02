@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # No build step: dist/zlinky-dashboard.js IS the source. Gate the
+      # release on it parsing as an ES module and the harness passing.
+      - name: Syntax check (ES module parse)
+        run: |
+          test -f dist/zlinky-dashboard.js
+          cp dist/zlinky-dashboard.js "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+          node --check "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+
+      - name: Run test harness
+        run: node test/harness.mjs
+
+      # HACS requires a published Release (not a bare tag); attaching the JS
+      # as an asset is belt-and-braces (HACS discovery: dist/ -> release
+      # assets -> root).
+      - name: Create GitHub Release with asset
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          files: dist/zlinky-dashboard.js
+          generate_release_notes: true

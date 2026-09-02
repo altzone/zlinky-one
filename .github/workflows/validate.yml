@@ -1,0 +1,46 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly run keeps the HACS validation fresh against hacs/action updates.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: HACS Action (plugin)
+        uses: hacs/action@main
+        with:
+          category: plugin
+
+  tests:
+    name: Syntax check & test harness
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # dist/zlinky-dashboard.js is a hand-written ES module (no build step).
+      # `node --check` parses .js files as CommonJS, so check it under an
+      # .mjs name to get ES-module parsing.
+      - name: Syntax check (ES module parse)
+        run: |
+          cp dist/zlinky-dashboard.js "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+          node --check "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
+
+      - name: Run test harness
+        run: node test/harness.mjs
