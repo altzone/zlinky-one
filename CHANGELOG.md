@@ -3,6 +3,22 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.11] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- **Carte « Mes phases » (`custom:zlinky-phases-card`)**, en tête de la vue Phases des compteurs triphasés :
+  - un **score d'équilibre** en ce moment (100 % quand chaque phase porte un tiers de la charge, 0 % quand une seule porte tout) ;
+  - la **répartition de la charge** entre L1, L2 et L3, en ce moment et en moyenne sur 7 jours, avec les repères des tiers ;
+  - pour chaque phase : puissance, courant, tension, barre face à **un tiers de l'abonnement** et repère du pic du jour (`SMAXSN1` à `SMAXSN3`) ;
+  - deux conseils : la phase qui porte l'essentiel et la charge à reporter sur la moins chargée ; la phase qui approche sa part de l'abonnement. Un déséquilibre n'est signalé comme un avertissement que si la phase chargée approche aussi sa part.
+- **Modèle d'alerte `linky_phase_balance.yaml`** : prévient quand une phase porte durablement l'essentiel de la charge (au-dessus d'une charge totale minimale), ou dépasse une puissance fixée par phase.
+- Aperçu local : scène `?scene=tri-conso` (triphasé en consommation ; `bal=ok` et `bal=bad` pour les phases équilibrées ou très déséquilibrées).
+
+### Corrigé
+
+- **Triphasé, pics de puissance sans statistiques.** Zigbee2MQTT ne donne pas de classe d'état à la puissance apparente : Home Assistant n'en garde donc pas de statistiques longue durée, et les pics du total lus par les beta.9 et beta.10 restaient vides (« Pic du jour » affichait la valeur du moment). Ils sont maintenant lus dans l'historique (dix jours par défaut).
+
 ## [2.0.0-beta.10] — 2026-12-19 — « Cartes maison »
 
 ### Corrigé

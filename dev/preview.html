@@ -42,6 +42,12 @@ customElements.define("ha-card", class extends HTMLElement {
 const q = new URLSearchParams(location.search);
 const theme = q.get("theme") === "light" ? "light" : "dark";
 const scene = q.get("scene") || "tempo";
+// "tri": a three-phase producer injecting; "tri-conso": the same meter drawing, its phases uneven
+// (bal=ok evens them, bal=bad loads one phase close to its share)
+const tri = scene === "tri" || scene === "tri-conso";
+const injecting = scene === "tri";
+const bal = q.get("bal") || "uneven";
+const PHASE_BASE = bal === "ok" ? [1150, 1240, 1090] : bal === "bad" ? [2650, 520, 310] : [1920, 980, 580];
 document.body.className = theme;
 
 const E = (k) => `sensor.linky_${k}`;
@@ -68,14 +74,20 @@ const states = {
   "sensor.rte_tempo_heures_creuses_changement": state(iso(22)),
 };
 for (const k of Object.keys(now)) states[E(k)] = state(now[k], { unit_of_measurement: "kWh" });
-if (scene === "tri") {
-  // a three-phase producer in the middle of a sunny day: nothing drawn, 1.2 kVA injected
-  states[E("sinsts")] = state(0, { unit_of_measurement: "VA" });
-  states[E("sinsti")] = state(1210, { unit_of_measurement: "VA" });
+if (tri) {
+  // a three-phase producer in the middle of a sunny day: nothing drawn, 1.2 kVA injected — or the same meter drawing
+  const sum = PHASE_BASE.reduce((a, b) => a + b, 0);
+  states[E("sinsts")] = state(injecting ? 0 : sum, { unit_of_measurement: "VA" });
+  states[E("sinsti")] = state(injecting ? 1210 : 0, { unit_of_measurement: "VA" });
+  PHASE_BASE.forEach((v, i) => {
+    states[E(`sinsts${i + 1}`)] = state(injecting ? 0 : v, { unit_of_measurement: "VA" });
+    states[E(`irms${i + 1}`)] = state(injecting ? 0 : Math.round(v / 236), { unit_of_measurement: "A" });
+    states[E(`urms${i + 1}`)] = state([236, 239, 233][i], { unit_of_measurement: "V" });
+  });
   states[E("umoy2")] = state(240, { unit_of_measurement: "V" });
   states[E("umoy3")] = state(234, { unit_of_measurement: "V" });
   // the meter's per-phase peaks, today's and yesterday's: their sum sits under the spikes of the readings
-  for (const [k, v] of [["smaxsn1", 2480], ["smaxsn2", 2210], ["smaxsn3", 1930], ["smaxsn1_1", 2390], ["smaxsn2_1", 2150], ["smaxsn3_1", 1820]]) {
+  for (const [k, v] of [["smaxsn1", bal === "bad" ? 3920 : 2480], ["smaxsn2", 2210], ["smaxsn3", 1930], ["smaxsn1_1", 2390], ["smaxsn2_1", 2150], ["smaxsn3_1", 1820]]) {
     states[E(k)] = state(v, { unit_of_measurement: "VA" });
   }
 }
@@ -97,7 +109,7 @@ const hass = {
         const len = SNAPSHOT.max.length;
         const step = 864e5 / len;
         const n = Math.round((t1 - t0) / step);
-        const boost = scene === "rouge" ? 1.55 : 1;
+        const boost = scene === "rouge" ? 1.55 : tri ? 1.9 : 1;
         out[eid] = Array.from({ length: n }, (_, k) => k).flatMap((k) => {
           const i = (((k - n) % len) + len) % len;
           const mx = SNAPSHOT.max[i];
@@ -122,6 +134,15 @@ const hass = {
         // daily peaks seen on the real meter (17 to 19 Dec), padded with plausible earlier days
         const peaks = scene === "rouge" ? [4100, 3900, 5200, 4700, 5400, 4300, 5100, 4800] : [2650, 2980, 2420, 3310, 2870, 2090, 3400, 3150];
         out[eid] = peaks.map((v, i) => ({ s: String(v), lu: (t1 - (peaks.length - 1 - i) * 864e5) / 1000 - 3600 }));
+      } else if (/sinsts[123]$/.test(eid)) {
+        // a week of per-phase load, one reading an hour: evenings heavier, each phase on its own level
+        const base = PHASE_BASE[Number(eid.slice(-1)) - 1];
+        const rows = [];
+        for (let ts = Math.ceil(t0 / 36e5) * 36e5; ts <= t1; ts += 36e5) {
+          const h = new Date(ts).getHours();
+          rows.push({ s: String(Math.round(base * (0.35 + (h >= 18 && h < 23 ? 0.9 : h >= 7 ? 0.45 : 0.15)))), lu: ts / 1000 });
+        }
+        out[eid] = rows;
       } else if (/smaxsn[123]_1$/.test(eid)) {
         // per-phase peaks of the last days: the last value is yesterday's
         const base = { 1: 2390, 2: 2150, 3: 1820 }[eid.slice(-3, -2)];
@@ -173,6 +194,8 @@ function statistics(msg) {
     }
     return { [E("ccasn")]: rows };
   }
+  // like Zigbee2MQTT, no statistics for the apparent power of a three-phase meter (stats=1 to have some)
+  if ((msg.types || []).includes("max") && tri && q.get("stats") !== "1") return {};
   if ((msg.types || []).includes("max")) {
     // maxima of the total apparent power (three-phase peaks): the real day replayed, a little different each day
     const id = msg.statistic_ids[0];
@@ -255,7 +278,10 @@ const insightsConfig = { type: "custom:zlinky-insights-card", lang: tempoConfig.
   load: E("ccasn"), peak_prev: E("smaxsn_1"), peak_today: E("smaxsn"), voltage: E("umoy1"), prices: tempoConfig.prices, period: E("ltarf"), stge: E("stge") };
 const powerConfig = { type: "custom:zlinky-power-card", lang: tempoConfig.lang, power: E("sinsts"), load: E("ccasn"), peak_today: E("smaxsn"), peak_prev: E("smaxsn_1"),
   voltage: E("urms1"), current: E("irms1"), pref_va: 6000 };
-if (scene === "tri") {
+const phasesConfig = { type: "custom:zlinky-phases-card", lang: tempoConfig.lang, pref_va: 12000,
+  powers: ["sinsts1", "sinsts2", "sinsts3"].map(E), currents: ["irms1", "irms2", "irms3"].map(E), voltages: ["urms1", "urms2", "urms3"].map(E),
+  peaks_today: ["smaxsn1", "smaxsn2", "smaxsn3"].map(E), peaks_prev: ["smaxsn1_1", "smaxsn2_1", "smaxsn3_1"].map(E) };
+if (tri) {
   tempoConfig.injected = E("sinsti");
   tempoConfig.pref_va = 12000;
   compareConfig.producer = true;
@@ -277,7 +303,7 @@ for (const w of widths) {
   col.style.width = `${w}px`;
   col.innerHTML = `<h2>${w} px</h2>`;
   stage.append(col);
-  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig], ["zlinky-power-card", powerConfig], ["zlinky-compare-card", compareConfig]]) {
+  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig], ["zlinky-power-card", powerConfig], ["zlinky-compare-card", compareConfig], ...(tri ? [["zlinky-phases-card", phasesConfig]] : [])]) {
     if (which && !tag.includes(which)) continue;
     const card = document.createElement(tag);
     card.setConfig(conf);

@@ -191,6 +191,34 @@ tenv = env_for({"sensor.s": State("5400", "VA"), "sensor.p": State("unavailable"
 check(render(tenv, trig["value_template"], tctx) is False, "power: trigger false without a limit")
 check(isinstance(trig["for"], Input) and trig["for"].name == "duration", "power: the duration input drives `for`")
 
+# ── phase balance (three-phase) ──
+doc = load("linky_phase_balance.yaml")
+def phases(p1, p2, p3, share=65, min_load=2000, limit=0, last=None, cooldown=120):
+    table = {"sensor.a": State(str(p1), "VA"), "sensor.b": State(str(p2), "VA"), "sensor.c": State(str(p3), "VA")}
+    inputs = {"phase_a": "sensor.a", "phase_b": "sensor.b", "phase_c": "sensor.c", "share": share, "min_load": min_load,
+              "phase_limit": limit, "cooldown": cooldown, "duration": {"minutes": 10}}
+    trig = doc["triggers"][0]
+    tctx = {"phase_a": "sensor.a", "phase_b": "sensor.b", "phase_c": "sensor.c", "threshold": share, "min_load": min_load, "phase_limit": limit}
+    return render(env_for(table), trig["value_template"], tctx), run(doc, inputs, {}, last, table)
+fired, r = phases(2650, 520, 310)
+check(fired is True and r and r["phase"] == "L1" and r["share"] == 76 and r["power"] == 2650 and r["total"] == 3480 and
+      " ".join(r["message"].split()) == "La phase L1 porte 76 % de la charge (2650 VA sur 3480 VA). Reportez un appareil sur une autre phase pour rééquilibrer.",
+      f"phases: one phase carries most of the load ({r and r['message']})")
+check(phases(1920, 980, 580)[0] is False, "phases: 55 % on one phase stays under the 65 % threshold")
+check(phases(1920, 980, 580, share=50)[0] is True and phases(520, 2650, 310)[1]["phase"] == "L2" and phases(310, 520, 2650)[1]["phase"] == "L3",
+      "phases: the threshold is the input, the most loaded phase is named")
+check(phases(900, 60, 40)[0] is False, "phases: a light load is never an imbalance")
+check(phases(900, 60, 40, min_load=0)[0] is True, "phases: unless the minimum load is set to zero")
+fired, r = phases(4200, 3900, 3800, limit=4000)
+check(fired is True and r and " ".join(r["message"].split()) == "La phase L1 appelle 4200 VA, au-dessus des 4000 VA fixés pour une phase. Reportez un appareil sur une autre phase.",
+      f"phases: a phase above its own limit, however balanced ({r and r['message']})")
+check(phases(3900, 3900, 3800, limit=4000)[0] is False, "phases: under the per-phase limit and balanced -> silent")
+fired, r = phases(2650, "unavailable", 310)
+check(fired is False and r is None, "phases: a phase unavailable -> silent")
+check(phases(0, 0, 0, min_load=0)[0] is False, "phases: nothing drawn -> silent")
+check(phases(2650, 520, 310, last=NOW - dt.timedelta(minutes=60))[1] is None and phases(2650, 520, 310, last=NOW - dt.timedelta(minutes=121))[1] is not None, "phases: cooldown")
+check(isinstance(doc["triggers"][0]["for"], Input) and doc["triggers"][0]["for"].name == "duration", "phases: the duration input drives `for`")
+
 # ── meter events ──
 doc = load("linky_meter_events.yaml")
 def event(old, new, events=("breaker", "overpower", "overvoltage"), end=False):

@@ -3100,7 +3100,7 @@ for (const name of order) {
     {
       const bpDir = join(dirname(fileURLToPath(import.meta.url)), "..", "blueprints", "automation", "zlinky_one");
       const files = readdirSync(bpDir).filter((f) => f.endsWith(".yaml"));
-      assert(files.length === 6, `v20 blueprints: six files (${files.join(", ")})`);
+      assert(files.length === 7, `v20 blueprints: seven files (${files.join(", ")})`);
       for (const f of files) {
         const text = readFileSync(join(bpDir, f), "utf8").replace(/\r\n/g, "\n");
         const [head, body = ""] = text.split(/\n(?=mode: )/);
@@ -3367,6 +3367,63 @@ for (const name of order) {
             assert(typeof mod.HERO_I18N[lang][k] === "string" && mod.HERO_I18N[lang][k].length > 20, `i18n ${lang}: ${k}`);
           }
         }
+
+        // ── no statistics for the apparent power (no state class): the peaks of the total come from its history ──
+        const dmh = mod.dailyMaxFromHistory([{ s: "4100", lu: S(D0 + 2 * H) }, { s: "5200", lu: S(D0 + 5 * H) }, { s: "unavailable", lu: S(D0 + 6 * H) },
+          { s: "3900", lu: S(D0 + 26 * H) }, { s: "0", lu: S(D0 + 50 * H) }], "UTC");
+        assert(JSON.stringify(dmh) === JSON.stringify([{ start: D0, max: 5200 }, { start: D0 + 24 * H, max: 3900 }]) && mod.dailyMaxFromHistory(null, "UTC").length === 0,
+          `dailyMaxFromHistory: one maximum per day from history rows (${JSON.stringify(dmh)})`);
+
+        // ── phases card: the balance of the three phases ──
+        const dTri = genTri.dash.views[0].strategy.discovery;
+        const phView = collectCards(genTri.viewConfigs.get("phases"));
+        const phc = phView.find((c) => c.type === "custom:zlinky-phases-card");
+        assert(phc && phView.filter((c) => /^custom:/.test(c.type || ""))[0] === phc && phc.powers.length === 3 && JSON.stringify(phc.powers) === JSON.stringify(dTri.phasePowerEntities) &&
+          JSON.stringify(phc.currents) === JSON.stringify([`${T}rms_current`, `${T}rms_current_ph_b`, `${T}rms_current_ph_c`]) &&
+          JSON.stringify(phc.voltages) === JSON.stringify([`${T}rms_voltage`, `${T}rms_voltage_ph_b`, `${T}rms_voltage_ph_c`]) &&
+          JSON.stringify(phc.peaks_today) === JSON.stringify(today3) && JSON.stringify(phc.peaks_prev) === JSON.stringify(prev3) && phc.pref_va === dTri.prefVA,
+          `three-phase: the phases view opens with the phases card (${JSON.stringify(phc)})`);
+        assert(!gen.viewConfigs.get("phases") && mod.phasesCardConfig({ discovery: { ...dTri, isTri: false }, lang: "fr" }) === null &&
+          mod.phasesCardConfig({ discovery: { ...dTri, phasePowerEntities: dTri.phasePowerEntities.slice(0, 2) }, lang: "fr" }) === null,
+          "phases card: none on a single-phase meter or without the three per-phase powers");
+        const even = mod.phaseBalance([1000, 1000, 1000]);
+        const one = mod.phaseBalance([3000, 0, 0]);
+        const mid = mod.phaseBalance(["1920", "980", "580"]);
+        assert(even.score === 100 && even.skew === 0 && one.score === 0 && one.top === 0 && mid.top === 0 && mid.low === 2 && mid.total === 3480 &&
+          Math.round(100 * mid.shares[0]) === 55 && mid.score === 67,
+          `phaseBalance: 100 when each phase carries a third, 0 when one carries everything (${JSON.stringify([even, one, mid])})`);
+        assert(mod.phaseBalance([1, 2]) === null && mod.phaseBalance([0, 0, 0]) === null && mod.phaseBalance(["unavailable", 1, 2]) === null &&
+          mod.phaseBalance([-5, 1, 2]) === null && mod.phaseBalance(null) === null, "phaseBalance: needs three readings and some load");
+        assert(mod.phaseVerdict(mod.phaseBalance([1600, 1400, 0])) === "ok" && mod.phaseVerdict(mod.phaseBalance([2100, 600, 300])) === "uneven" &&
+          mod.phaseVerdict(mod.phaseBalance([2200, 500, 300])) === "skewed" && mod.phaseVerdict(null) === null,
+          "phaseVerdict: ok up to 53 % on one phase, uneven up to 70 %, skewed beyond");
+        const pm = mod.phaseMeans([
+          [{ s: "1000", lu: S(D0) }, { s: "3000", lu: S(D0 + 12 * H) }],
+          [{ s: "500", lu: S(D0) }],
+          [{ s: "200", lu: S(D0) }, { s: "unavailable", lu: S(D0 + 6 * H) }, { s: "400", lu: S(D0 + 12 * H) }],
+        ], D0, D0 + 24 * H);
+        assert(pm && pm.means[0] === 2000 && pm.means[1] === 500 && Math.round(pm.means[2]) === 333 && pm.hours === 18,
+          `phaseMeans: time-weighted, a steady phase stands until the next row, "unavailable" is a gap (${JSON.stringify(pm)})`);
+        assert(mod.phaseMeans([[{ s: "1", lu: S(D0) }], [], [{ s: "1", lu: S(D0) }]], D0, D0 + H) === null && mod.phaseMeans(null, D0, D0 + H) === null,
+          "phaseMeans: null when a phase was never read");
+        const adv = mod.phaseAdvice({ means: [1920, 980, 580], hours: 168, peaks: [2480, 2210, 1930], days: 9, prefVA: 12000 });
+        assert(adv.length === 2 && adv[0].kind === "balance" && adv[0].verdict === "uneven" && adv[0].level === "none" && adv[0].top === 0 && adv[0].low === 2 &&
+          adv[0].move === 650 && JSON.stringify(adv[0].shares) === "[55,28,17]" &&
+          adv[1].kind === "headroom" && adv[1].level === "good" && adv[1].phase === 0 && adv[1].pct === 62 && adv[1].third === 4000 && adv[1].days === 9,
+          `phaseAdvice: uneven but far from a third of the contract is information, not a warning (${JSON.stringify(adv)})`);
+        const bad = mod.phaseAdvice({ means: [2650, 520, 310], hours: 168, peaks: [3920, 2210, 1930], days: 9, prefVA: 12000 });
+        assert(bad[0].verdict === "skewed" && bad[0].level === "warn" && bad[1].level === "warn" && bad[1].pct === 98,
+          `phaseAdvice: one phase carrying most of the load and peaking near its share is a warning (${JSON.stringify(bad)})`);
+        const fine = mod.phaseAdvice({ means: [1150, 1240, 1090], hours: 168, peaks: [1500, 1600, 1400], days: 9, prefVA: 12000 });
+        assert(fine[0].verdict === "ok" && fine[0].level === "good" && fine[0].move === null && fine[1].level === "good", "phaseAdvice: balanced phases");
+        assert(mod.phaseAdvice({ means: [1920, 980, 580], hours: 3, peaks: [2480, 2210, 1930], prefVA: 12000 }).every((a) => a.kind !== "balance") &&
+          mod.phaseAdvice({ means: [1920, 980, 580], hours: 168, peaks: [2480, 2210, 1930] }).every((a) => a.kind !== "headroom") &&
+          mod.phaseAdvice({ means: [1920, 980, 580], hours: 168, peaks: [2480, "unavailable", 1930], prefVA: 12000 }).length === 1 && mod.phaseAdvice().length === 0,
+          "phaseAdvice: no balance on a few hours, no headroom without the contract or the three peaks");
+        const vars = (txt) => (txt.match(/\{[a-z0-9]+\}/g) || []).sort().join();
+        const phKeys = Object.keys(mod.HERO_I18N.fr).filter((k) => k.startsWith("ph_"));
+        assert(phKeys.length >= 25 && phKeys.every((k) => typeof mod.HERO_I18N.en[k] === "string" && vars(mod.HERO_I18N.en[k]) === vars(mod.HERO_I18N.fr[k])),
+          `i18n: every phases text exists in both languages with the same variables (${phKeys.filter((k) => !mod.HERO_I18N.en[k] || vars(mod.HERO_I18N.en[k]) !== vars(mod.HERO_I18N.fr[k]))})`);
       }
 
       // ── producer: injection is shown, the standby load is read at night, the comparison says what it leaves out ──

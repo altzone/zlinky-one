@@ -1,0 +1,161 @@
+blueprint:
+  name: "ZLinky One — alerte de déséquilibre des phases (triphasé)"
+  description: >-
+    Lance l'action de votre choix quand une phase porte durablement
+    l'essentiel de la charge, ou quand elle dépasse une puissance que vous
+    fixez : le moment de reporter un appareil sur une autre phase.
+
+
+    Les puissances viennent des données `SINSTS1`, `SINSTS2` et `SINSTS3` du
+    ZLinky (puissance apparente de chaque phase, en VA). Le déséquilibre
+    n'est regardé qu'au-dessus d'une charge totale minimale : en dessous, une
+    seule lampe suffit à « déséquilibrer » sans que cela compte. Si l'un des
+    trois capteurs est indisponible, rien n'est lancé.
+
+
+    Dans l'action, `{{ message }}` contient la phrase prête à envoyer,
+    `{{ phase }}` la phase la plus chargée (L1, L2 ou L3), `{{ share }}` sa
+    part de la charge en pour cent, `{{ power }}` sa puissance et
+    `{{ total }}` la puissance des trois phases.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_phase_balance.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    phase_a:
+      name: Puissance de la phase 1
+      description: L'entité Zigbee2MQTT qui porte la donnée SINSTS1 (en VA).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    phase_b:
+      name: Puissance de la phase 2
+      description: L'entité Zigbee2MQTT qui porte la donnée SINSTS2 (en VA).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    phase_c:
+      name: Puissance de la phase 3
+      description: L'entité Zigbee2MQTT qui porte la donnée SINSTS3 (en VA).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    share:
+      name: Part de la charge sur une seule phase
+      description: >-
+        À l'équilibre, chaque phase porte 33 %. L'alerte part quand une phase
+        dépasse cette part.
+      default: 65
+      selector:
+        number:
+          min: 40
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    min_load:
+      name: Charge totale minimale
+      description: En dessous, le déséquilibre n'est pas regardé.
+      default: 2000
+      selector:
+        number:
+          min: 0
+          max: 36000
+          step: 100
+          unit_of_measurement: VA
+          mode: box
+    phase_limit:
+      name: Puissance maximale par phase
+      description: >-
+        Facultatif. Alerte aussi dès qu'une phase dépasse cette puissance,
+        quel que soit l'équilibre : par exemple un tiers de la puissance
+        souscrite (4 000 VA pour 12 kVA), ou le calibre de votre disjoncteur
+        de branchement multiplié par 230. 0 désactive ce contrôle.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 13800
+          step: 100
+          unit_of_measurement: VA
+          mode: box
+    duration:
+      name: Durée avant d'alerter
+      description: Évite d'alerter pour un appareil qui ne tourne que quelques minutes.
+      default:
+        minutes: 10
+      selector:
+        duration:
+    cooldown:
+      name: Délai entre deux alertes
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    alert_action:
+      name: Action à lancer
+      description: >-
+        Par exemple une notification vers votre téléphone, avec
+        `{{ message }}` comme texte.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  phase_a: !input phase_a
+  phase_b: !input phase_b
+  phase_c: !input phase_c
+  threshold: !input share
+  min_load: !input min_load
+  phase_limit: !input phase_limit
+
+triggers:
+  # a template trigger: the share is computed from three entities
+  - trigger: template
+    value_template: >-
+      {%- set raw = [states(phase_a), states(phase_b), states(phase_c)] -%}
+      {%- set p = raw | map('float', -1) | list -%}
+      {%- set total = p | sum -%}
+      {%- set top = p | max -%}
+      {{ (p | min) >= 0 and total > 0 and
+         ((total >= min_load and top * 100 >= total * threshold) or (phase_limit > 0 and top >= phase_limit)) }}
+    for: !input duration
+
+variables:
+  cooldown: !input cooldown
+  powers: >-
+    {{ [states(phase_a), states(phase_b), states(phase_c)] | map('float', -1) | map('round', 0) | map('int') | list }}
+  valid: "{{ (powers | min) >= 0 and (powers | sum) > 0 }}"
+  total: "{{ powers | sum if valid else 0 }}"
+  power: "{{ powers | max if valid else 0 }}"
+  phase: "{{ ['L1', 'L2', 'L3'][powers.index(powers | max)] if valid else '' }}"
+  share: "{{ (power * 100 / total) | round(0) | int if valid else 0 }}"
+  over_limit: "{{ phase_limit > 0 and power >= phase_limit }}"
+  message: >-
+    {%- if over_limit -%}
+    La phase {{ phase }} appelle {{ power }} VA, au-dessus des {{ phase_limit | int }} VA
+    fixés pour une phase. Reportez un appareil sur une autre phase.
+    {%- else -%}
+    La phase {{ phase }} porte {{ share }} % de la charge
+    ({{ power }} VA sur {{ total }} VA). Reportez un appareil sur une autre phase
+    pour rééquilibrer.
+    {%- endif -%}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {%- set last = this.attributes.last_triggered | default(none) | string | as_datetime(none) -%}
+      {{ valid and (last is none or (now() - last).total_seconds() >= cooldown * 60) }}
+
+actions:
+  - sequence: !input alert_action

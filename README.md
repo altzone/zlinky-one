@@ -15,7 +15,7 @@
 - 🔌 **Relais du Linky en clair** *(v2.0)* — les 8 relais, l'usage recommandé par la CRE et ce que chacun fait chez vous d'après l'historique ; six modèles d'automatisation prêts à l'emploi (suivre un relais, heures creuses, jour Tempo, puissance souscrite, événements du compteur, compteur muet).
 - 💡 **« À retenir »** *(v2.0)* — talon de veille et son coût annuel, abonnement adapté ou non aux pics, tension dans la norme ou non, jour Rouge annoncé.
 - 🔍 **Auto-découverte totale** — trouve l'appareil LiXee dans le registre, résout ~40 entités par leur `unique_id` Zigbee2MQTT (insensible aux renommages), aucun identifiant à saisir.
-- ⚡ **Monophasé et triphasé** — détection automatique ; en triphasé, une vue « Phases » dédiée (tensions, courants, équilibrage des puissances par phase). Les pics et l'abonnement sont jugés sur la **puissance totale** (le compteur triphasé ne publie qu'un pic par phase ; le total relevé par le module est plafonné par la somme des trois), la tension sur les trois phases.
+- ⚡ **Monophasé et triphasé** — détection automatique ; en triphasé, une vue « Phases » dédiée : la carte « Mes phases » (jauge d'équilibre, répartition de la charge en ce moment et sur 7 jours, charge de chaque phase face à un tiers de l'abonnement, conseil de rééquilibrage), puis tensions, courants et puissances par phase. Les pics et l'abonnement sont jugés sur la **puissance totale** (le compteur triphasé ne publie qu'un pic par phase ; le total relevé par le module est plafonné par la somme des trois), la tension sur les trois phases.
 - ☀️ **Producteurs** (compteur en mode injection) — puissance injectée affichée en direct à la place d'un « 0 W », index d'injection et pics injectés dans la vue Compteur, talon de veille lu la nuit, comparateur d'options limité à l'électricité soutirée.
 - 🎨 **Tarifs BASE / HC-HP / TEMPO** — détection via NGTF/LTARF ; en TEMPO, les 6 index EASF01–06 sont empilés avec les couleurs Bleu/Blanc/Rouge, et la **couleur Tempo du jour et du lendemain** est décodée en direct depuis le registre de statuts STGE du compteur.
 - 🔴⚪🔵 **Intégration RTE Tempo** *(v1.1)* — si l'intégration [RTE Tempo](https://github.com/hekmon/rtetempo) est installée, elle devient la source de vérité Tempo : rangée héros « Aujourd'hui / Demain » en couleurs, puce **HC/HP en direct avec l'heure de la prochaine bascule**, et section « Mon cycle Tempo » (jours placés / quotas 300-43-22, prochaine réinitialisation). Sans elle, le décodage STGE reste le repli.
@@ -59,6 +59,10 @@ Le thème clair de Home Assistant est suivi automatiquement, et un jour Rouge pr
 **Compteur** — le registre d'état du Linky en clair et ses 8 relais.
 
 ![État du compteur et relais](https://raw.githubusercontent.com/altzone/zlinky-one/main/docs/screenshots/compteur.png)
+
+**Mes phases** (compteur triphasé) — l'équilibre des trois phases en ce moment et sur 7 jours, la charge de chaque phase face à un tiers de l'abonnement, et un conseil quand une phase porte l'essentiel :
+
+![Mes phases](https://raw.githubusercontent.com/altzone/zlinky-one/main/docs/screenshots/phases.png)
 
 *Captures produites par `dev/screenshots.mjs` à partir d'une journée réelle rejouée, sans aucun identifiant de compteur.*
 
@@ -210,6 +214,7 @@ Depuis la v2.0, ZLinky One dessine ses propres cartes : aucune dépendance à in
 | `custom:zlinky-compare-card` | Énergie | « Quelle option pour ma consommation ? » : ce que votre consommation réelle (index du compteur, jusqu'à un an) coûte en option Base, Heures creuses et Tempo au tarif réglementé, abonnement compris, avec l'écart par rapport à votre option. Exact là où le compteur sépare lui-même les périodes ; une option qui demanderait une donnée absente (la couleur Tempo des jours passés pour un compteur Base ou Heures creuses) n'est pas simulée |
 | `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais : pour chacun l'usage recommandé par la CRE (eau chaude, chauffage, recharge de véhicule…), son état, et ce qu'il fait chez vous d'après l'historique (« se ferme chaque jour de 22:00 à 06:00, pendant les heures creuses ») |
 | `custom:zlinky-power-card` | Puissance | Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement |
+| `custom:zlinky-phases-card` | Phases (triphasé) | « Mes phases » : équilibre des trois phases en ce moment et sur 7 jours, charge de chaque phase face à un tiers de l'abonnement, pic du jour par phase, conseil de rééquilibrage |
 | `custom:zlinky-insights-card` | Vue d'ensemble, Puissance | « À retenir » : talon de veille et son coût annuel, abonnement adapté ou non aux pics, tension dans la norme ou non, jour Rouge Tempo annoncé |
 
 Les cartes sont posées par le tableau de bord ; elles sont aussi proposées dans le sélecteur de cartes de Home Assistant. `own_cards: false` rend l'assemblage Mushroom / mini-graph / Plotly de la v1.
@@ -230,13 +235,14 @@ Pour les installer : *Paramètres → Automatisations et scènes → Blueprints 
 
 ### 🔔 Alertes
 
-Quatre autres modèles, dans le même dossier, préviennent quand il se passe quelque chose. Chacun lance **l'action de votre choix** (une notification sur le téléphone, une annonce vocale, une lumière…) et lui fournit une phrase prête à envoyer dans `{{ message }}` :
+Cinq autres modèles, dans le même dossier, préviennent quand il se passe quelque chose. Chacun lance **l'action de votre choix** (une notification sur le téléphone, une annonce vocale, une lumière…) et lui fournit une phrase prête à envoyer dans `{{ message }}` :
 
 | Modèle | Quand | Ce qu'il faut choisir |
 |---|---|---|
 | **`linky_tempo_day.yaml`** | La couleur Tempo du lendemain est connue et fait partie des couleurs cochées (par défaut : rouge) | Le registre d'état du ZLinky (`STGE`), ou le capteur « prochaine couleur » d'une intégration RTE Tempo, qui l'annonce plus tôt |
 | **`linky_power_limit.yaml`** | La puissance appelée reste au-dessus d'un pourcentage de la puissance souscrite (par défaut 90 % pendant 30 s) | Les capteurs `SINSTS` et `PREF` du ZLinky |
 | **`linky_meter_events.yaml`** | Le compteur signale un événement : il a coupé l'alimentation (avec la cause), dépassement de la puissance de référence, surtension, cache-bornes ouvert, horloge dégradée | Le registre d'état du ZLinky (`STGE`) |
+| **`linky_phase_balance.yaml`** | Triphasé : une phase porte durablement l'essentiel de la charge (par défaut plus de 65 % pendant 10 min, au-dessus de 2 000 VA au total), ou dépasse une puissance que vous fixez | Les capteurs `SINSTS1`, `SINSTS2` et `SINSTS3` du ZLinky |
 | **`linky_silent.yaml`** | Le ZLinky ne donne plus de nouvelles (indisponible, ou aucune nouvelle valeur depuis 30 minutes), puis quand il revient | Un capteur qui bouge sans cesse, comme `SINSTS` |
 
 Aucune alerte ne part au démarrage de Home Assistant ni au simple retour d'un capteur indisponible : seuls les vrais changements comptent. Pour l'alerte de coupure, Home Assistant, le coordinateur Zigbee et la box doivent rester alimentés (onduleur) ; le ZLinky, lui, est alimenté par le compteur.
@@ -401,7 +407,7 @@ All options are optional; see the [configuration table](#%EF%B8%8F-options-de-co
 
 ### Own cards (v2.0)
 
-Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-compare-card` — what your real consumption costs under the Base, off-peak and Tempo regulated options —, `custom:zlinky-meter-card`, `custom:zlinky-power-card`, `custom:zlinky-insights-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
+Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-compare-card` — what your real consumption costs under the Base, off-peak and Tempo regulated options —, `custom:zlinky-phases-card` — three-phase meters: balance of the three phases now and over 7 days, load of each phase against a third of the contract —, `custom:zlinky-meter-card`, `custom:zlinky-power-card`, `custom:zlinky-insights-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
 
 The **insights card** ("Worth knowing") turns the figures into plain statements: the standby load and what it costs per year on your tariff's own calendar, whether the contract fits the observed peaks, whether the voltage stays within 230 V ± 10 %, and what an announced Tempo red day costs. The **power card** plots the power drawn over 24 h, 3 days or 7 days together with the active power the meter measured.
 

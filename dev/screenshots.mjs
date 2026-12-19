@@ -36,6 +36,7 @@ const SHOTS = [
   ["energie", "card=energy&theme=dark&scene=tempo&w=1120", "zlinky-energy-card", 1168],
   ["comparateur", "card=compare&theme=dark&scene=tempo&w=1120", "zlinky-compare-card", 1168],
   ["compteur", "card=meter&theme=dark&scene=rouge&w=1120", "zlinky-meter-card", 1168],
+  ["phases", "card=phases&theme=dark&scene=tri-conso&w=1120", "zlinky-phases-card", 1168],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

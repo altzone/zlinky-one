@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.10";
+export const VERSION = "2.0.0-beta.11";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -4820,7 +4820,11 @@ export class ZlinkyPhasesViewStrategy {
         { prop: "average_rms_voltage_meas_period_ph_c", name: `UMOY3 — ${t("row.mean_voltage")} L3 (V)` },
       ]),
     ];
+    // v2: the own card first (balance, load of each phase, advice);
+    // `own_cards: false` keeps the v1 assembly alone
+    const phasesCard = options.own_cards === false ? null : phasesCardConfig(ctx);
     return wrapView([
+      { column_span: 3, cards: phasesCard ? [phasesCard] : [] },
       { heading: t("head.phases_live"), icon: "mdi:pulse", cards: liveCards },
       { heading: t("head.per_phase"), icon: "mdi:sine-wave", cards },
       { heading: t("head.records_phase"), icon: "mdi:trophy", cards: recordCards },
@@ -5327,6 +5331,35 @@ export const HERO_I18N = {
     p_7d: "7 j",
     p_peak_today: "Pic du jour",
     p_peak_prev: "Pic de la veille",
+    ph_title: "Mes phases",
+    ph_score: "Équilibre en ce moment",
+    ph_score_sub: "{phase} porte {pct} % de la charge ; à l'équilibre, chaque phase en porte un tiers.",
+    ph_score_light: "Charge faible ({va} VA) : à ce niveau, l'équilibre compte peu.",
+    ph_score_none: "Les trois phases ne sont pas lues pour l'instant.",
+    ph_score_zero: "Rien n'est soutiré sur les trois phases en ce moment.",
+    ph_now: "Répartition en ce moment · {va} VA",
+    ph_now_none: "Répartition en ce moment",
+    ph_week: "Répartition moyenne sur {span}",
+    ph_week_none: "Répartition moyenne : pas encore d'historique",
+    ph_span_days: "{days} jours",
+    ph_span_hours: "{hours} h",
+    ph_third: "{pct} % d'un tiers",
+    ph_note_third: "Chaque barre se lit face à un tiers de l'abonnement, soit {va} VA par phase.",
+    ph_note_peak: "Le trait marque le pic du jour de la phase.",
+    ph_v_ok: "Phases équilibrées",
+    ph_v_uneven: "Déséquilibre modéré",
+    ph_v_skewed: "Déséquilibre marqué",
+    ph_v_light: "Charge faible",
+    ph_v_none: "Phases non lues",
+    ph_a_ok: "Phases équilibrées sur {span}",
+    ph_a_uneven: "{phase} porte {pct} % de la charge sur {span}",
+    ph_a_shares: "Charge moyenne : L1 {p1} %, L2 {p2} %, L3 {p3} %.",
+    ph_a_move: "Passer environ {va} VA d'appareils de {phase} à {low} rapprocherait les trois phases.",
+    ph_a_warn: "Cette phase approche aussi sa part de l'abonnement : c'est elle qu'il faut soulager.",
+    ph_a_head_ok: "Aucune phase n'approche sa part de l'abonnement",
+    ph_a_head_ok_detail: "Pic le plus haut : {phase}, {va} VA, soit {pct} % d'un tiers de l'abonnement ({third} VA), sur {days} jours observés.",
+    ph_a_head_warn: "{phase} est montée à {pct} % de sa part de l'abonnement",
+    ph_a_head_warn_detail: "Pic de {va} VA pour un tiers d'abonnement de {third} VA, sur {days} jours observés. Selon le réglage du disjoncteur de branchement, une phase trop chargée peut faire disjoncter alors que le total reste sous l'abonnement.",
     p_peak_note_meter: "Pics retenus par le compteur : une pointe brève de la courbe peut monter plus haut.",
     p_peak_note_total: "Pics de la puissance totale des trois phases, relevés par le module.",
     p_peak_note_total_capped: "Pics de la puissance totale des trois phases : estimés d'après les relevés du module, sans dépasser la somme des pics par phase du compteur.",
@@ -5532,6 +5565,35 @@ export const HERO_I18N = {
     p_7d: "7 d",
     p_peak_today: "Today's peak",
     p_peak_prev: "Yesterday's peak",
+    ph_title: "My phases",
+    ph_score: "Balance right now",
+    ph_score_sub: "{phase} carries {pct} % of the load; balanced, each phase carries a third.",
+    ph_score_light: "Light load ({va} VA): at this level the balance matters little.",
+    ph_score_none: "The three phases are not being read for now.",
+    ph_score_zero: "Nothing is drawn on the three phases right now.",
+    ph_now: "Split right now · {va} VA",
+    ph_now_none: "Split right now",
+    ph_week: "Average split over {span}",
+    ph_week_none: "Average split: no history yet",
+    ph_span_days: "{days} days",
+    ph_span_hours: "{hours} h",
+    ph_third: "{pct} % of a third",
+    ph_note_third: "Each bar reads against a third of the contract, {va} VA per phase.",
+    ph_note_peak: "The mark is the phase's peak of the day.",
+    ph_v_ok: "Phases balanced",
+    ph_v_uneven: "Moderately uneven",
+    ph_v_skewed: "Markedly uneven",
+    ph_v_light: "Light load",
+    ph_v_none: "Phases not read",
+    ph_a_ok: "Phases balanced over {span}",
+    ph_a_uneven: "{phase} carries {pct} % of the load over {span}",
+    ph_a_shares: "Average load: L1 {p1} %, L2 {p2} %, L3 {p3} %.",
+    ph_a_move: "Moving about {va} VA of appliances from {phase} to {low} would bring the three phases closer.",
+    ph_a_warn: "This phase also comes close to its share of the contract: it is the one to relieve.",
+    ph_a_head_ok: "No phase comes close to its share of the contract",
+    ph_a_head_ok_detail: "Highest peak: {phase}, {va} VA, {pct} % of a third of the contract ({third} VA), over {days} days read.",
+    ph_a_head_warn: "{phase} went up to {pct} % of its share of the contract",
+    ph_a_head_warn_detail: "Peak of {va} VA for a third of the contract of {third} VA, over {days} days read. Depending on how the main breaker is set, an overloaded phase can trip it while the total stays under the contract.",
     p_peak_note_meter: "Peaks as kept by the meter: a brief spike on the chart can go higher.",
     p_peak_note_total: "Peaks of the total power of the three phases, as read by the module.",
     p_peak_note_total_capped: "Peaks of the total power of the three phases: estimated from the module's readings, never above the sum of the meter's per-phase peaks.",
@@ -6413,6 +6475,13 @@ export function dailyMaxFromStats(rows, timeZone) {
   return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([start, max]) => ({ start, max }));
 }
 
+/** One maximum per local day from history rows `{s, lu}`, for the entities
+ *  the recorder keeps no long-term statistics for: Zigbee2MQTT gives the
+ *  apparent power no state class. */
+export function dailyMaxFromHistory(rows, timeZone) {
+  return dailyMaxFromStats((rows || []).map((r) => ({ start: Number(r && (r.lu ?? r.lc)) * 1000, max: r && r.s })), timeZone);
+}
+
 /** Peak of the total of a three-phase meter, held under the sum of the
  *  meter's three per-phase peaks. The module's readings catch brief spikes
  *  the meter does not keep whole, and the total can never have peaked above
@@ -6529,6 +6598,113 @@ export function insightsCardConfig(ctx) {
   if (voltage) card.voltage = voltage;
   if (d.isProducer) card.producer = true;
   for (const k of ["pref_va", "prices", "period", "stge", "tempo"]) if (hero[k] !== undefined) card[k] = hero[k];
+  return card;
+}
+
+
+/* ── phases card: pure helpers ───────────────────────────── */
+
+export const PHASES_CARD_TAG = "zlinky-phases-card";
+export const PHASE_NAMES = ["L1", "L2", "L3"];
+
+/** How three loads share their total. `skew` is 0 when each phase carries a
+ *  third and 1 when one phase carries everything; `score` is its complement,
+ *  in percent. null without three readings or without any load. */
+export function phaseBalance(values) {
+  const v = Array.isArray(values) ? values.map(heroNum) : [];
+  if (v.length !== 3 || v.some((x) => x === null || x < 0)) return null;
+  const total = v[0] + v[1] + v[2];
+  if (!(total > 0)) return null;
+  const shares = v.map((x) => x / total);
+  const top = shares.indexOf(Math.max(...shares));
+  const low = shares.indexOf(Math.min(...shares));
+  const skew = (3 * shares[top] - 1) / 2;
+  return { total, shares, top, low, skew, score: Math.round(100 * (1 - skew)) };
+}
+
+/** "ok" while the most loaded phase carries up to about 53 % of the load,
+ *  "uneven" up to 70 %, "skewed" beyond. */
+export function phaseVerdict(balance) {
+  if (!balance) return null;
+  return balance.score >= 70 ? "ok" : balance.score >= 45 ? "uneven" : "skewed";
+}
+
+/** Time-weighted mean of each phase between `t0` and `t1`, from three
+ *  histories of rows `{s, lu}`. The recorder only stores changes: a reading
+ *  stands until the next row (a steady phase writes none for hours), and an
+ *  "unavailable" row ends it. `hours` is the shortest span read on a phase. */
+export function phaseMeans(histories, t0, t1) {
+  if (!Array.isArray(histories) || histories.length !== 3) return null;
+  const means = [];
+  let span = Infinity;
+  for (const rows of histories) {
+    const pts = (rows || [])
+      .map((r) => ({ t: Number(r && (r.lu ?? r.lc)) * 1000, v: heroNum(r && r.s) }))
+      .filter((p) => Number.isFinite(p.t) && p.t <= t1)
+      .sort((a, b) => a.t - b.t);
+    let area = 0;
+    let dur = 0;
+    for (let k = 0; k < pts.length; k++) {
+      if (pts[k].v === null || pts[k].v < 0) continue;
+      const a = Math.max(pts[k].t, t0);
+      const b = k + 1 < pts.length ? Math.min(pts[k + 1].t, t1) : t1;
+      if (b > a) {
+        area += pts[k].v * (b - a);
+        dur += b - a;
+      }
+    }
+    if (!(dur > 0)) return null;
+    means.push(area / dur);
+    span = Math.min(span, dur);
+  }
+  return { means, hours: span / 3600e3 };
+}
+
+/** What to say about the phases, in reading order.
+ *  - `{kind: "balance", verdict, level, top, low, shares, move, hours}` from
+ *    the mean loads (six hours at least): `move` is the load, in VA, that
+ *    would even the most and the least loaded phases if it changed sides.
+ *    An uneven split is a warning only when a phase also peaks near its share.
+ *  - `{kind: "headroom", level, phase, va, pct, third, days}` from the
+ *    per-phase peaks, against a third of the contract. */
+export function phaseAdvice({ means, hours, peaks, days, prefVA } = {}) {
+  const out = [];
+  const pref = heroNum(prefVA);
+  const third = pref !== null && pref > 0 ? pref / 3 : null;
+  const pk = Array.isArray(peaks) ? peaks.map(heroNum) : [];
+  const peakOk = pk.length === 3 && pk.every((v) => v !== null && v >= 0) && Math.max(...pk) > 0;
+  const topPeak = peakOk ? pk.indexOf(Math.max(...pk)) : -1;
+  const peakPct = peakOk && third ? Math.round((100 * pk[topPeak]) / third) : null;
+  const bal = phaseBalance(means);
+  if (bal && heroNum(hours) >= 6) {
+    const verdict = phaseVerdict(bal);
+    const move = Math.round((heroNum(means[bal.top]) - heroNum(means[bal.low])) / 2 / 50) * 50;
+    const level = verdict === "ok" ? "good" : verdict === "skewed" && peakPct !== null && peakPct >= 75 ? "warn" : "none";
+    out.push({ kind: "balance", verdict, level, top: bal.top, low: bal.low, shares: bal.shares.map((x) => Math.round(100 * x)), move: verdict === "ok" || move < 100 ? null : move, hours: heroNum(hours) });
+  }
+  if (peakPct !== null) {
+    out.push({ kind: "headroom", level: peakPct >= 90 ? "warn" : "good", phase: topPeak, va: pk[topPeak], pct: peakPct, third: Math.round(third), days: heroNum(days) || 1 });
+  }
+  return out;
+}
+
+/** Card config from the strategy context; null on a single-phase meter or
+ *  without the three per-phase powers. */
+export function phasesCardConfig(ctx) {
+  const d = ctx.discovery;
+  const m = d.map || {};
+  const powers = (d.phasePowerEntities || []).filter(Boolean);
+  if (!d.isTri || powers.length !== 3) return null;
+  const card = { type: `custom:${PHASES_CARD_TAG}`, lang: ctx.lang, powers, grid_options: { columns: "full" } };
+  const three = (a) => (a.every(Boolean) ? a : null);
+  const currents = three([m.rms_current, m.rms_current_ph_b, m.rms_current_ph_c]);
+  const voltages = three([m.rms_voltage, m.rms_voltage_ph_b, m.rms_voltage_ph_c]);
+  if (currents) card.currents = currents;
+  if (voltages) card.voltages = voltages;
+  const ph = triPeakPhases(m);
+  if (ph.today) card.peaks_today = ph.today;
+  if (ph.prev) card.peaks_prev = ph.prev;
+  if (d.prefVA) card.pref_va = d.prefVA;
   return card;
 }
 
@@ -8335,6 +8511,23 @@ ha-card { background-image: none; }
       } catch (err) {
         data.peaks = null;
       }
+      try {
+        // no statistics for this entity (no state class): ten days of history
+        if (cfg.peak_stats && !(data.peaks && data.peaks.length)) {
+          const hist = await hass.callWS({
+            type: "history/history_during_period",
+            start_time: new Date(now - 10 * 864e5).toISOString(),
+            end_time: new Date(now).toISOString(),
+            entity_ids: [cfg.peak_stats],
+            minimal_response: true,
+            no_attributes: true,
+            significant_changes_only: false,
+          });
+          data.peakRows = (hist && hist[cfg.peak_stats]) || [];
+        }
+      } catch (err) {
+        data.peakRows = null;
+      }
       this._data = data;
       this._loadedAt = Date.now();
       this._loading = false;
@@ -8372,7 +8565,9 @@ ha-card { background-image: none; }
         // three-phase: the total peak of each day, held under the sum of the
         // meter's three per-phase peaks wherever they are known — those days
         // alone are judged then, the others would read too high
-        const days = data && data.peaks ? dailyMaxFromStats(data.peaks, tz) : [];
+        // the first day of a history window is cut short: it is left out
+        const days = data && data.peaks && data.peaks.length ? dailyMaxFromStats(data.peaks, tz)
+          : data && data.peakRows ? dailyMaxFromHistory(data.peakRows, tz).slice(1) : [];
         const prevIds = Array.isArray(cfg.peak_phases_prev) ? cfg.peak_phases_prev : [];
         const caps = prevIds.length === 3 && data && data.history ? phasePeaksByDay(prevIds.map((id) => data.history[id]), tz) : new Map();
         const todayIds = Array.isArray(cfg.peak_phases_today) ? cfg.peak_phases_today : [];
@@ -8667,8 +8862,8 @@ ha-card { background-image: none; }
       const dark = !!(hass.themes && hass.themes.darkMode);
       const vals = ["peak_today", "peak_prev", "load", "voltage", "current"].map((k) => heroNum(this._state(cfg[k])));
       if (cfg.peak_stats) {
-        // three-phase: peaks of the total power, from statistics; the reading
-        // of the moment covers the minutes statistics have not closed yet
+        // three-phase: peaks of the total power, from its history; the reading
+        // of the moment covers what the last load has not seen yet
         const pk = this._peaks || {};
         const live = heroNum(this._state(cfg.peak_stats));
         const phases = (ids) => (Array.isArray(ids) ? ids.map((id) => this._state(id)) : null);
@@ -8716,6 +8911,7 @@ ha-card { background-image: none; }
         });
         if (range === this._range) {
           this._series = heroBuckets((hist && hist[cfg.power]) || [], t0, t1, r.slots);
+          this._rows = (hist && hist[cfg.power]) || [];
           this._steps = cfg.load ? powerSteps((hist && hist[cfg.load]) || [], t0, t1) : [];
           this._loadedAt = Date.now();
         }
@@ -8731,21 +8927,29 @@ ha-card { background-image: none; }
       }
       this._draw();
       if (cfg.peak_stats) {
+        // three-phase: the peaks of the total are read from its history (the
+        // recorder keeps no statistics for an entity without a state class).
+        // Yesterday's is asked once a day, today's comes with the chart.
         try {
           const tz = hass.config && hass.config.time_zone;
           const day0 = energyDayStart(Date.now(), tz);
           const prev0 = energyDayStart(day0 - 12 * 3600e3, tz);
-          const stats = await hass.callWS({
-            type: "recorder/statistics_during_period",
-            start_time: new Date(prev0).toISOString(),
-            end_time: new Date().toISOString(),
-            statistic_ids: [cfg.peak_stats],
-            period: "5minute",
-            types: ["max"],
-          });
-          const days = dailyMaxFromStats((stats && stats[cfg.peak_stats]) || [], tz);
-          const at = (start) => (days.find((x) => x.start === start) || {}).max ?? null;
-          this._peaks = { today: at(day0), prev: at(prev0) };
+          const ask = async (from, to) => {
+            const h = await hass.callWS({
+              type: "history/history_during_period",
+              start_time: new Date(from).toISOString(),
+              end_time: new Date(to).toISOString(),
+              entity_ids: [cfg.peak_stats],
+              minimal_response: true,
+              no_attributes: true,
+              significant_changes_only: false,
+            });
+            return (h && h[cfg.peak_stats]) || [];
+          };
+          const at = (rows, start) => (dailyMaxFromHistory(rows, tz).find((x) => x.start === start) || {}).max ?? null;
+          if (!this._prevPeak || this._prevPeak.day0 !== day0) this._prevPeak = { day0, max: at(await ask(prev0, day0), prev0) };
+          const todayRows = cfg.peak_stats === cfg.power && this._rows ? this._rows : await ask(day0, Date.now());
+          this._peaks = { today: at(todayRows, day0), prev: this._prevPeak.max };
         } catch (err) {
           this._peaks = null;
         }
@@ -8879,6 +9083,338 @@ ha-card { background-image: none; }
   }
 
   if (!customElements.get(POWER_CARD_TAG)) customElements.define(POWER_CARD_TAG, ZlinkyPowerCard);
+
+  // Three phases, three categorical slots (blue, orange, aqua), each stepped
+  // for the dark surface; the phase is always named beside its colour.
+  const PHASES_CSS = `
+:host { --zl-p1: #257de0; --zl-p2: #f47230; --zl-p3: #00b894; }
+:host([dark]) { --zl-p1: #338ced; --zl-p2: #e76624; --zl-p3: #00a888; }
+[data-p="0"] { --zl-p: var(--zl-p1); }
+[data-p="1"] { --zl-p: var(--zl-p2); }
+[data-p="2"] { --zl-p: var(--zl-p3); }
+.bal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 16px; }
+@container (min-width: 620px) { .bal { grid-template-columns: minmax(210px, 4fr) 8fr; align-items: center; gap: 28px; } }
+.score .value { font-size: clamp(44px, 11cqw, 60px); }
+.score .value[data-empty] { font-size: 28px; font-weight: 500; color: var(--zl-ink2); }
+.split + .split { margin-top: 16px; }
+.stack { position: relative; display: flex; gap: 2px; height: 14px; margin-top: 7px; border-radius: 4px; }
+.stack > i { display: block; height: 100%; min-width: 0; border-radius: 4px; background: var(--zl-p); transition: flex-grow 0.6s ease; }
+.stack > i[hidden] { display: none; }
+.stack[data-empty] { background: color-mix(in srgb, var(--zl-ink) 9%, transparent); }
+.third { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--zl-ink); opacity: 0.6; }
+.leg { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 7px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.leg span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--zl-p); }
+.plist { display: grid; gap: 8px; margin-top: 18px; }
+@container (min-width: 760px) { .plist { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.prow { display: block; width: 100%; padding: 10px 12px 9px; border-radius: 12px; background: color-mix(in srgb, var(--zl-ink) 5%, transparent); }
+.ptop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.pname { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; }
+.pv { font-size: 20px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pv small { font-size: 13px; font-weight: 500; color: var(--zl-ink2); margin-left: 4px; }
+.ptrack { position: relative; display: block; height: 8px; margin-top: 8px; border-radius: 4px; background: color-mix(in srgb, var(--zl-ink) 10%, transparent); }
+.pfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: var(--zl-p); transition: width 0.6s ease; }
+.ppeak { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--zl-ink); }
+.ppeak[hidden] { display: none; }
+.pmeta { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; font-size: 12px; color: var(--zl-ink2); font-variant-numeric: tabular-nums; }
+.pnote { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: var(--zl-ink2); }
+.pnote[hidden] { display: none; }
+`;
+
+  const PHASES_HTML = `
+<ha-card>
+  <div class="wrap">
+    <div class="head"><h3 id="title"></h3><span class="state"><span class="ico" id="ico"></span><span id="verdict"></span></span></div>
+    <div class="bal">
+      <div class="score">
+        <div class="label" id="lScore"></div>
+        <div class="figure"><span class="value" id="vScore">—</span><span class="unit" id="uScore">%</span></div>
+        <div class="sub" id="sScore"></div>
+      </div>
+      <div>
+        <div class="split">
+          <div class="label" id="lNow"></div>
+          <div class="stack" id="stNow" role="img"><i data-p="0"></i><i data-p="1"></i><i data-p="2"></i><span class="third" style="left:33.333%"></span><span class="third" style="left:66.667%"></span></div>
+          <div class="leg" id="gNow"></div>
+        </div>
+        <div class="split">
+          <div class="label" id="lWeek"></div>
+          <div class="stack" id="stWeek" role="img"><i data-p="0"></i><i data-p="1"></i><i data-p="2"></i><span class="third" style="left:33.333%"></span><span class="third" style="left:66.667%"></span></div>
+          <div class="leg" id="gWeek"></div>
+        </div>
+      </div>
+    </div>
+    <div class="plist" id="plist"></div>
+    <p class="pnote" id="note" hidden></p>
+    <div class="rows" id="rows"></div>
+  </div>
+</ha-card>`;
+
+  class ZlinkyPhasesCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._cfg = null;
+      this._hass = null;
+      this._el = null;
+      this._sig = "";
+      this._data = null;
+      this._loadedAt = 0;
+      this._loading = false;
+      this._timer = null;
+    }
+
+    static getStubConfig() {
+      return { powers: ["sensor.linky_apparent_power", "sensor.linky_apparent_power_ph_b", "sensor.linky_apparent_power_ph_c"], pref_va: 12000 };
+    }
+
+    setConfig(config) {
+      if (!config || !this._three(config.powers)) {
+        throw new Error("zlinky-phases-card: `powers` must list the three per-phase power entities");
+      }
+      this._cfg = { ...config };
+      this._lang = config.lang === "en" ? "en" : "fr";
+      this._t = heroT(this._lang);
+      this._sig = "";
+      this._loadedAt = 0;
+      if (this._el) this._static();
+      if (this._hass) this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._cfg) return;
+      this._build();
+      this._render();
+      if (Date.now() - this._loadedAt > 30 * 60e3) this._load();
+    }
+
+    connectedCallback() {
+      this._timer = setInterval(() => this._load(), 30 * 60e3);
+      this._load();
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+      this._timer = null;
+    }
+
+    getCardSize() {
+      return 6;
+    }
+
+    getGridOptions() {
+      return { columns: "full", min_columns: 6 };
+    }
+
+    _three(ids) {
+      return Array.isArray(ids) && ids.length === 3 && ids.every((x) => typeof x === "string" && x);
+    }
+
+    _state(eid) {
+      const s = eid && this._hass ? this._hass.states[eid] : null;
+      return s ? s.state : null;
+    }
+
+    _moreInfo(entityId) {
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+    }
+
+    _n(v, digits = 0) {
+      return new Intl.NumberFormat(this._lang === "en" ? "en-GB" : "fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    }
+
+    _build() {
+      if (this._el) return;
+      const root = this.shadowRoot;
+      root.innerHTML = `<style>${HERO_CSS}${METER_CSS}${INSIGHTS_CSS}${PHASES_CSS}</style>${PHASES_HTML}`;
+      const el = {};
+      for (const node of root.querySelectorAll("[id]")) el[node.id] = node;
+      el.phase = PHASE_NAMES.map((name, p) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "prow";
+        b.dataset.p = String(p);
+        b.innerHTML = `<span class="ptop"><span class="pname"><i class="sw"></i>${name}</span><span class="pv"></span></span>
+          <span class="ptrack"><i class="pfill"></i><b class="ppeak" hidden></b></span><span class="pmeta"><span></span><span></span></span>`;
+        b.addEventListener("click", () => this._moreInfo(this._cfg.powers[p]));
+        el.plist.append(b);
+        const [left, right] = b.querySelectorAll(".pmeta span");
+        return { v: b.querySelector(".pv"), fill: b.querySelector(".pfill"), peak: b.querySelector(".ppeak"), left, right };
+      });
+      this._el = el;
+      this._static();
+    }
+
+    _static() {
+      const { _el: el, _t: t } = this;
+      if (!el) return;
+      el.title.textContent = t("ph_title");
+      el.lScore.textContent = t("ph_score");
+    }
+
+    async _load() {
+      const { _hass: hass, _cfg: cfg } = this;
+      if (!hass || !cfg || this._loading || !this.isConnected) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - this._loadedAt < 60e3) return;
+      this._loading = true;
+      const now = Date.now();
+      const tz = hass.config && hass.config.time_zone;
+      const data = { week: null, peakDays: [] };
+      const ask = (ids, days) => hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(now - days * 864e5).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: ids,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      try {
+        const h = (await ask(cfg.powers, 7)) || {};
+        data.week = phaseMeans(cfg.powers.map((id) => h[id]), now - 7 * 864e5, now);
+      } catch (err) {
+        data.week = null;
+      }
+      try {
+        if (this._three(cfg.peaks_prev)) {
+          const h = (await ask(cfg.peaks_prev, 10)) || {};
+          data.peakDays = [...phasePeaksByDay(cfg.peaks_prev.map((id) => h[id]), tz).values()];
+        }
+      } catch (err) {
+        data.peakDays = [];
+      }
+      this._data = data;
+      this._loadedAt = Date.now();
+      this._loading = false;
+      this._sig = "";
+      this._render();
+    }
+
+    /** A share bar and its legend; `shares` null empties it. */
+    _stack(stack, legend, shares) {
+      const segs = stack.querySelectorAll("i");
+      stack.toggleAttribute("data-empty", !shares);
+      legend.textContent = "";
+      PHASE_NAMES.forEach((name, p) => {
+        const pct = shares ? Math.round(100 * shares[p]) : 0;
+        segs[p].hidden = !shares || shares[p] < 0.005;
+        segs[p].style.flex = `${shares ? shares[p] : 0} 1 0`;
+        if (!shares) return;
+        const item = document.createElement("span");
+        const sw = document.createElement("i");
+        sw.className = "sw";
+        sw.dataset.p = String(p);
+        item.append(sw, `${name} ${pct} %`);
+        legend.append(item);
+      });
+      stack.setAttribute("aria-label", shares ? PHASE_NAMES.map((name, p) => `${name} ${Math.round(100 * shares[p])} %`).join(", ") : "");
+    }
+
+    _span(hours) {
+      const t = this._t;
+      return hours >= 36 ? t("ph_span_days", { days: Math.round(hours / 24) }) : t("ph_span_hours", { hours: Math.max(1, Math.round(hours)) });
+    }
+
+    _render() {
+      const { _cfg: cfg, _t: t, _hass: hass, _el: el, _data: data } = this;
+      if (!el) return;
+      const dark = !!(hass.themes && hass.themes.darkMode);
+      const read = (ids) => (this._three(ids) ? ids.map((id) => heroNum(this._state(id))) : [null, null, null]);
+      const va = read(cfg.powers);
+      const amps = read(cfg.currents);
+      const volts = read(cfg.voltages);
+      const today = read(cfg.peaks_today);
+      const pref = heroNum(cfg.pref_va);
+      const third = pref !== null && pref > 0 ? pref / 3 : null;
+      const seenToday = today.every((v) => v !== null && v >= 0);
+      const peakDays = [...((data && data.peakDays) || []), ...(seenToday ? [today] : [])];
+      const peaks = peakDays.length ? [0, 1, 2].map((p) => Math.max(...peakDays.map((d) => d[p]))) : null;
+      const advice = phaseAdvice({ means: data && data.week ? data.week.means : null, hours: data && data.week ? data.week.hours : 0, peaks, days: peakDays.length, prefVA: pref });
+      const sig = JSON.stringify([va, amps, volts, today, advice, third, dark, !!data]);
+      if (sig === this._sig) return;
+      this._sig = sig;
+      this.toggleAttribute("dark", dark);
+
+      const live = phaseBalance(va);
+      const light = live && live.total < Math.max(500, 0.05 * (pref || 0));
+      this._value(el.vScore, live ? live.score : null);
+      el.uScore.hidden = !live;
+      const idle = !live && va.every((v) => v === 0);
+      el.vScore.toggleAttribute("data-empty", !live);
+      el.sScore.textContent = !live ? t(idle ? "ph_score_zero" : "ph_score_none")
+        : light ? t("ph_score_light", { va: this._n(Math.round(live.total)) })
+          : t("ph_score_sub", { phase: PHASE_NAMES[live.top], pct: Math.round(100 * live.shares[live.top]) });
+      el.lNow.textContent = live ? t("ph_now", { va: this._n(Math.round(live.total)) }) : t("ph_now_none");
+      this._stack(el.stNow, el.gNow, live ? live.shares : null);
+      const week = data && data.week ? phaseBalance(data.week.means) : null;
+      el.lWeek.textContent = week ? t("ph_week", { span: this._span(data.week.hours) }) : t(data ? "ph_week_none" : "i_loading");
+      this._stack(el.stWeek, el.gWeek, week ? week.shares : null);
+
+      // each phase against a third of the contract (or the highest value seen)
+      const scale = third ?? Math.max(1, ...va.map((v) => v ?? 0), ...today.map((v) => v ?? 0));
+      el.phase.forEach((row, p) => {
+        row.v.textContent = "";
+        if (va[p] === null) row.v.textContent = "—";
+        else row.v.append(this._n(Math.round(va[p])), Object.assign(document.createElement("small"), { textContent: "VA" }));
+        row.fill.style.width = `${va[p] === null ? 0 : Math.min(100, (100 * va[p]) / scale)}%`;
+        row.peak.hidden = !(today[p] !== null && today[p] > 0);
+        row.peak.style.left = `${Math.min(100, (100 * (today[p] ?? 0)) / scale)}%`;
+        row.left.textContent = [amps[p] !== null ? `${this._n(amps[p])} A` : "", volts[p] !== null ? `${this._n(Math.round(volts[p]))} V` : ""].filter(Boolean).join(" · ");
+        row.right.textContent = third && va[p] !== null ? t("ph_third", { pct: Math.round((100 * va[p]) / third) }) : "";
+      });
+      const note = [third ? t("ph_note_third", { va: this._n(Math.round(third)) }) : "", this._three(cfg.peaks_today) ? t("ph_note_peak") : ""].filter(Boolean).join(" ");
+      el.note.textContent = note;
+      el.note.hidden = !note;
+
+      // the verdict of the days read, or failing that of the moment
+      const balance = advice.find((a) => a.kind === "balance");
+      const verdict = balance ? balance.verdict : !live ? (idle ? "light" : null) : light ? "light" : phaseVerdict(live);
+      const level = advice.some((a) => a.level === "warn") ? "warn" : verdict === "ok" && advice.every((a) => a.level === "good") ? "good" : "none";
+      el.ico.dataset.l = level;
+      el.ico.textContent = level === "good" ? "✓" : level === "warn" ? "!" : "i";
+      el.verdict.textContent = t(verdict ? `ph_v_${verdict}` : data ? "ph_v_none" : "i_loading");
+
+      el.rows.textContent = "";
+      for (const a of advice) {
+        const name = (p) => PHASE_NAMES[p];
+        let title;
+        let detail;
+        if (a.kind === "balance") {
+          const span = this._span(a.hours);
+          title = a.verdict === "ok" ? t("ph_a_ok", { span }) : t("ph_a_uneven", { phase: name(a.top), pct: a.shares[a.top], span });
+          detail = t("ph_a_shares", { p1: a.shares[0], p2: a.shares[1], p3: a.shares[2] });
+          if (a.move) detail += ` ${t("ph_a_move", { va: this._n(a.move), phase: name(a.top), low: name(a.low) })}`;
+          if (a.level === "warn") detail += ` ${t("ph_a_warn")}`;
+        } else {
+          const vars = { phase: name(a.phase), va: this._n(Math.round(a.va)), pct: a.pct, third: this._n(a.third), days: a.days };
+          title = t(a.level === "warn" ? "ph_a_head_warn" : "ph_a_head_ok", vars);
+          detail = t(a.level === "warn" ? "ph_a_head_warn_detail" : "ph_a_head_ok_detail", vars);
+        }
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "row";
+        const ico = document.createElement("span");
+        ico.className = "ico";
+        ico.dataset.l = a.level;
+        ico.textContent = a.level === "good" ? "✓" : a.level === "none" ? "i" : "!";
+        const txt = document.createElement("span");
+        txt.append(Object.assign(document.createElement("div"), { className: "t", textContent: title }),
+          Object.assign(document.createElement("div"), { className: "d", textContent: detail }));
+        b.append(ico, txt);
+        b.addEventListener("click", () => this._moreInfo(cfg.powers[a.kind === "balance" ? a.top : a.phase]));
+        el.rows.append(b);
+      }
+    }
+
+    _value(node, v) {
+      node.textContent = v === null ? "—" : this._n(v);
+    }
+  }
+
+  if (!customElements.get(PHASES_CARD_TAG)) customElements.define(PHASES_CARD_TAG, ZlinkyPhasesCard);
   if (typeof window !== "undefined") {
     window.customCards = window.customCards || [];
     if (!window.customCards.some((c) => c.type === HERO_CARD_TAG)) {
@@ -8900,6 +9436,13 @@ ha-card { background-image: none; }
         type: POWER_CARD_TAG,
         name: "ZLinky One — Ma puissance",
         description: "Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement.",
+      });
+    }
+    if (!window.customCards.some((c) => c.type === PHASES_CARD_TAG)) {
+      window.customCards.push({
+        type: PHASES_CARD_TAG,
+        name: "ZLinky One — Mes phases",
+        description: "Compteur triphasé : équilibre des trois phases en ce moment et sur 7 jours, charge de chaque phase face à un tiers de l'abonnement, conseils.",
       });
     }
     if (!window.customCards.some((c) => c.type === INSIGHTS_CARD_TAG)) {
