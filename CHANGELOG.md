@@ -5,9 +5,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 
 ## [Non publié]
 
-### Corrigé
+### Modifié
 
-- **Mise à jour hebdomadaire de la grille EDF** — l'action n'avait jamais abouti sur GitHub. L'extracteur lit maintenant la position de chaque mot du PDF (`pdfminer.six`, Python pur) au lieu d'un rendu texte dont l'alignement variait d'un outil à l'autre ; en cas d'échec, la raison apparaît en annotation sur l'exécution, et toute modification de l'extracteur le relance en mode vérification. Les deux actions planifiées, désactivées par GitHub pour inactivité, repartent sous de nouveaux noms (`tariffs.yml`, `checks.yml`).
+- **Extraction de la grille EDF** — `scripts/update_tariffs.py` lit la position de chaque mot du PDF (`pdfminer.six`, Python pur) au lieu d'un rendu texte dont l'alignement variait d'un outil à l'autre. En cas d'échec, la raison apparaît en annotation sur l'exécution GitHub, et toute modification de l'extracteur le relance en mode vérification.
+- Les deux actions planifiées, désactivées par GitHub pour inactivité, repartent sous de nouveaux noms (`tariffs.yml`, `checks.yml`) ; les vérifications tournent aussi sur les branches `v*`.
+
+### Problème connu
+
+- **Mise à jour hebdomadaire de la grille depuis GitHub** — elle n'a jamais abouti : le site d'EDF refuse le téléchargement du PDF aux serveurs de GitHub (HTTP 403). Le script fonctionne depuis une connexion domestique. La source automatique reste à choisir.
 
 ## [2.0.0-beta.2] — 2026-12-19 — « Cartes maison »
 
