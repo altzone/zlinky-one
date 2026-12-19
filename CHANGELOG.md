@@ -3,6 +3,13 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.5] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- **Relais du compteur, en clair** (carte « État du compteur ») : chaque relais porte désormais l'usage que recommande la Commission de régulation de l'énergie (1 eau chaude sanitaire, 2 chauffage principal, 3 chauffage secondaire, 4 climatisation ou pompe à chaleur, 5 recharge de véhicule électrique, 6 stockage et injection ; 7 et 8 sans attribution — fiche SéQuélec n° 17), son état, et **ce qu'il fait réellement chez vous**, lu dans les 10 derniers jours d'historique : « Se ferme chaque jour de 22:00 à 06:00, pendant les heures creuses », avec la journée type dessinée, ou « jamais fermé en 10 jours » (votre offre ne s'en sert pas).
+- Option `relay_names` : donnez vos propres noms aux relais (`relay_names: { 1: "Ballon du garage" }`).
+
 ## [2.0.0-beta.4] — 2026-12-19 — « Cartes maison »
 
 ### Corrigé

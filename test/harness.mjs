@@ -3016,6 +3016,48 @@ for (const name of order) {
         "v20 tempoAdvice: a red day announced or running in peak hours");
     }
 
+    // ── relays: the recommended use, the user's names, what the history shows ──
+    {
+      assert(JSON.stringify(mod.RELAY_USES) === JSON.stringify(["water", "heating", "heating2", "cooling", "ev", "storage", null, null]), "v20 RELAY_USES: the CRE default association, 7 and 8 unassigned");
+      const names = mod.relayNames({ 1: "  Ballon   du garage ", "5": "Borne", 9: "x", 2: 7, 3: "", 4: "a".repeat(60) });
+      assert(names.length === 8 && names[0] === "Ballon du garage" && names[4] === "Borne" && names[1] === null && names[2] === null && names[3].length === 32 && names[7] === null,
+        `v20 relayNames: trimmed, 32 characters, 8 slots (${JSON.stringify(names)})`);
+      assert(mod.relayNames(null).every((n) => n === null) && mod.relayNames("x").every((n) => n === null) && mod.relayNames(["A", null, "C"])[2] === "C", "v20 relayNames: nothing usable -> 8 nulls; a list works too");
+      // 10 winter days in Paris (UTC+1): relay 1 closes 22:00 -> 06:00 with the off-peak label, relay 3 an hour a day at varying times
+      const tz = "Europe/Paris";
+      const day0 = Date.UTC(2026, 11, 1, 23, 0, 0); // 2 Dec 00:00 in Paris
+      const rows = [];
+      const periods = [];
+      for (let d = 0; d < 10; d++) {
+        const at = (h, m = 0) => day0 + d * 864e5 + h * 36e5 + m * 6e4;
+        rows.push({ t: at(0), v: "1" }, { t: at(6, 0) + 4000, v: "0" }, { t: at(11, d * 23), v: "4" }, { t: at(12, d * 23), v: "0" }, { t: at(22) + 2000, v: "1" });
+        periods.push({ t: at(0), v: "HC BLEU" }, { t: at(6), v: "HP BLEU" }, { t: at(22), v: "HC BLEU" });
+      }
+      const end = day0 + 10 * 864e5;
+      const hab = mod.relayHabits(rows, end, tz, periods);
+      const r1 = hab.relays[0];
+      const r3 = hab.relays[2];
+      assert(Math.abs(hab.days - 10) < 0.01 && r1.from.minute === 22 * 60 && !r1.from.approx && r1.to.minute === 6 * 60 && !r1.to.approx && r1.off_peak === true && Math.abs(r1.share - 8 / 24) < 0.01 && r1.closings === 10,
+        `v20 relayHabits: relay 1 closes 22:00 -> 06:00 during off-peak hours (${JSON.stringify(r1)})`);
+      assert(r3.closings === 10 && r3.from === null && r3.to === null && r3.off_peak === false && Math.abs(r3.share - 1 / 24) < 0.005,
+        `v20 relayHabits: relay 3 closes an hour a day at varying times, not off-peak (${JSON.stringify(r3)})`);
+      assert(hab.relays[1].closings === 0 && hab.relays[1].share === 0 && hab.relays[7].share === 0, "v20 relayHabits: unused relays stay at zero");
+      // unknown stretches are left out, and do not make a transition
+      const holes = [{ t: day0, v: "0" }, { t: day0 + 5 * 36e5, v: "unavailable" }, { t: day0 + 9 * 36e5, v: "1" }, { t: day0 + 30 * 36e5, v: "unknown" }, { t: day0 + 31 * 36e5, v: "0" }];
+      const hh = mod.relayHabits(holes, day0 + 36 * 36e5, tz);
+      assert(Math.abs(hh.days - 31 / 24) < 0.001 && hh.relays[0].closings === 0 && Math.abs(hh.relays[0].share - 21 / 31) < 0.001 && hh.relays[0].from === null && hh.relays[0].off_peak === false,
+        `v20 relayHabits: gaps are not counted and hide the transitions (${JSON.stringify(hh.relays[0])}, ${hh.days})`);
+      assert(mod.relayHabits([{ t: day0, v: "0" }], day0 + 19 * 36e5, tz) === null && mod.relayHabits([], end, tz) === null && mod.relayHabits(null, end, tz) === null, "v20 relayHabits: under 20 h of history -> null");
+      // polled a few minutes late every night: an approximate time, rounded to 5 minutes; midnight is not a break
+      const late = [];
+      [58, 3, 1, 59, 2].forEach((m, d) => { late.push({ t: day0 + d * 864e5 + (m > 30 ? -1 : 0) * 36e5 + m * 6e4, v: "1" }, { t: day0 + d * 864e5 + 7 * 36e5 + d * 6e4, v: "0" }); });
+      const hl = mod.relayHabits([{ t: day0 - 5 * 36e5, v: "0" }, ...late], day0 + 5 * 864e5, tz).relays[0];
+      assert(hl.from && hl.from.approx === true && hl.from.minute === 0 && hl.to && hl.to.approx === true && hl.to.minute === 7 * 60, `v20 relayHabits: late polls give an approximate time, across midnight too (${JSON.stringify(hl)})`);
+      // always closed
+      const always = mod.relayHabits([{ t: day0, v: "255" }], day0 + 3 * 864e5, tz);
+      assert(always.relays.every((r) => r.share === 1 && r.closings === 0 && r.from === null), "v20 relayHabits: closed all along -> share 1, no transition");
+    }
+
     // ── the grid names who published it ──
     {
       assert(mod.gridPublisher({ publisher: "CRE" }) === "CRE" && mod.gridPublisher({ publisher: " data.gouv.fr " }) === "data.gouv.fr" && mod.gridPublisher({}) === null &&
@@ -3063,6 +3105,7 @@ for (const name of order) {
     assert(mc && mc.stge === `${P}status_register` && mc.relais === `${P}relais` && mc.period === `${P}current_price` && gen.hass.states[mc.stge] && gen.hass.states[mc.relais],
       `v20 details view: meter card on the status register and the relays (${JSON.stringify(mc)})`);
     assert(hero.stge === `${P}status_register`, "v20 hero config: a Tempo meter also hands its status register to the hero");
+    assert(mc.relay_names === undefined, "v20 meter card: no relay_names unless the user gives some");
     assert((mc.tempo_tomorrow ?? null) === ((hero.tempo && hero.tempo.tomorrow) ?? null), `v20 meter card: the same RTE "tomorrow" entity as the hero, when there is one (${mc.tempo_tomorrow})`);
     {
       const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);

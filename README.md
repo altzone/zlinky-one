@@ -144,6 +144,7 @@ views: []
 | `active_power_entity` | entity_id | *auto* | *(v1.4)* Capteur de puissance active en **W** (le *template sensor* de la section [Watts et cos φ](#-watts-et-cos-φ), ou un capteur externe) : le gros chiffre, la courbe de charge, le graphe « réelle vs apparente » et le **cos φ mesuré** l'utilisent tel quel au lieu du modèle. Détecté automatiquement si son `unique_id` est `zlinky_one_active_power` ou son nom « Puissance active estimée » / « Estimated active power » — jamais une entité du ZLinky lui-même (l'`active_power` de Zigbee2MQTT est CCASN, une moyenne demi-horaire, pas une puissance instantanée) ; s'il est introuvable dans HA, une carte d'avertissement le signale et le modèle reste. |
 | `own_cards` | `true` \| `false` | `true` | *(v2.0)* Cartes **maison** de ZLinky One (`zlinky-hero-card` sur la vue d'ensemble, `zlinky-energy-card` sur la vue Énergie) : fournies par le module lui-même, elles ne demandent aucune carte tierce et ont le même rendu partout. `false` = l'assemblage de cartes tierces des versions 1.x (jauge, gros chiffre Mushroom, mini-graph, Plotly). |
 | `watts_curve` | `true` | Watts estimés d'après la courbe mesurée chez vous (VA → W, demi-heure par demi-heure). `false` revient au modèle v1.4 à puissance non active constante. |
+| `relay_names` | liste de noms | — | *(v2.0)* Le nom que **vous** donnez aux relais du compteur, affiché sur la carte « État du compteur » à la place de l'usage recommandé : `relay_names: { 1: "Ballon du garage", 5: "Borne de recharge" }` (numéros 1 à 8, 32 caractères au plus). |
 | `tempo_entity` | entity_id | — | Source alternative pour la couleur Tempo de **demain** dans le badge de repli (sans objet quand l'intégration RTE Tempo est détectée — elle prime). |
 | `prices.base` | €/kWh | — | Prix du kWh en tarif BASE. |
 | `prices.hc` / `prices.hp` | €/kWh | — | Prix Heures Creuses / Heures Pleines. |
@@ -170,7 +171,7 @@ Depuis la v2.0, ZLinky One dessine ses propres cartes : aucune dépendance à in
 |---|---|---|
 | `custom:zlinky-hero-card` | Vue d'ensemble | Puissance en direct, part de l'abonnement, consommation et coût depuis minuit, prix en cours, Tempo aujourd'hui et demain, courbe 24 h |
 | `custom:zlinky-energy-card` | Énergie | Aujourd'hui, hier, mois en cours, estimation de fin de mois, 30 jours par période tarifaire (kWh ou €) |
-| `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais |
+| `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais : pour chacun l'usage recommandé par la CRE (eau chaude, chauffage, recharge de véhicule…), son état, et ce qu'il fait chez vous d'après l'historique (« se ferme chaque jour de 22:00 à 06:00, pendant les heures creuses ») |
 | `custom:zlinky-power-card` | Puissance | Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement |
 | `custom:zlinky-insights-card` | Vue d'ensemble, Puissance | « À retenir » : talon de veille et son coût annuel, abonnement adapté ou non aux pics, tension dans la norme ou non, jour Rouge Tempo annoncé |
 
@@ -389,6 +390,7 @@ Grid corner cases: without a row for your PREF, only kWh prices that are identic
 | `active_power_entity` | entity_id | *auto* | An active-power sensor in **W** (the template sensor below, or any external meter) replaces the model in every card; cos φ becomes "measured" (P / S). Auto-detected when its `unique_id` is `zlinky_one_active_power` or its name is "Estimated active power" / "Puissance active estimée" — never one of the ZLinky's own entities (Zigbee2MQTT's `active_power` is CCASN, a half-hour mean, not instantaneous power); if the entity does not exist in HA, a warning card says so and the model stays. |
 | `own_cards` | `true` \| `false` | `true` | *(v2.0)* ZLinky One's **own** cards (`zlinky-hero-card` on the overview, `zlinky-energy-card` on the Energy view): shipped by the module itself, they need no third-party card and look the same everywhere. `false` = the 1.x assembly of third-party cards (gauge, Mushroom big number, mini-graph, Plotly). |
 | `watts_curve` | `true` | Watts estimated from the curve measured in your home (VA → W, half-hour by half-hour). `false` restores the v1.4 constant non-active power model. |
+| `relay_names` | map of names | — | *(v2.0)* The name **you** give to the meter's relays, shown on the meter card in place of the recommended use: `relay_names: { 1: "Garage water heater", 5: "EV charger" }` (numbers 1 to 8, 32 characters at most). |
 
 **A genuine W sensor.** For watts everywhere (mini-graph-card, long-term history, Energy dashboard, automations), paste this template sensor into `configuration.yaml` — the "For curves in W" card of the *Power* view already shows it with **your** SINSTS entity and **your** N (replace `424` below):
 

@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.4";
+export const VERSION = "2.0.0-beta.5";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -2083,7 +2083,7 @@ export const KNOWN_OPTIONS = new Set([
   "type", "device_id", "entities", "language", "tariff", "phases",
   "use_mini_graph", "use_plotly", "use_mushroom", "use_card_mod", "gauge_max", "tempo_entity", "prices",
   "rte_tempo_prefix", "views", "title", "use_sections", "dep_wait_ms",
-  "non_active_var", "active_power_entity", "own_cards", "watts_curve",
+  "non_active_var", "active_power_entity", "own_cards", "watts_curve", "relay_names",
   "supplier", "tariff_url", "tariff_source",
   // internal plumbing keys on nested view-strategy configs:
   "discovery", "deps", "options",
@@ -5186,10 +5186,36 @@ export const HERO_I18N = {
     m_consumer: "Consommateur",
     m_producer: "Producteur",
     m_relays: "Relais du compteur",
-    m_relays_how: "Le fournisseur ferme ces contacts selon son calendrier, par exemple pendant les heures creuses. Le relais 1 est le contact physique du compteur (bornes C1-C2) ; les relais 2 à 8 n'existent que dans la télé-information : une automatisation peut les suivre pour piloter un chauffe-eau, un chauffage ou une borne de recharge sans tirer de câble.",
+    m_relays_how: "Votre fournisseur ferme ces contacts selon son calendrier : fermé, l'usage est autorisé. Le relais 1 est le contact physique du compteur (bornes C1-C2), les relais 2 à 8 n'existent que dans la télé-information : une automatisation peut les suivre pour piloter un appareil sans tirer de câble.",
+    m_relays_src: "L'usage indiqué est celui que recommande la Commission de régulation de l'énergie (fiche SéQuélec n° 17) ; votre fournisseur n'est pas tenu de le suivre. Ce que fait chaque relais chez vous est lu dans l'historique de Home Assistant : un relais jamais fermé n'est pas utilisé par votre offre.",
     m_relay: "Relais {n}",
-    m_physical: "physique",
+    m_physical: "contact physique, bornes C1-C2",
     m_virtual: "virtuel",
+    m_use_water: "Eau chaude sanitaire",
+    m_use_heating: "Chauffage principal",
+    m_use_heating2: "Chauffage secondaire",
+    m_use_cooling: "Climatisation ou pompe à chaleur",
+    m_use_ev: "Recharge de véhicule électrique",
+    m_use_storage: "Stockage et injection",
+    m_use_none: "Sans usage attribué",
+    m_use_meant: "usage prévu : {use}",
+    m_closed_now: "Fermé",
+    m_open_now: "Ouvert",
+    m_h_loading: "Lecture de l'historique…",
+    m_h_none: "Historique insuffisant pour dire ce qu'il fait.",
+    m_h_never: "Jamais fermé en {days}.",
+    m_h_never_short: "jamais fermé en {days}",
+    m_h_always: "Fermé en permanence depuis {days}.",
+    m_h_daily: "Se ferme chaque jour de {from} à {to}{hc}.",
+    m_h_vary: "Fermé environ {hours} par jour, à des heures variables{hc}.",
+    m_h_rare: "Fermé {n} fois en {days}{hc}.",
+    m_h_hc: ", pendant les heures creuses",
+    m_h_about: "vers {time}",
+    m_h_seen: "Observé sur {days}.",
+    m_days: "{n} jours",
+    m_day_1: "1 jour",
+    m_hours: "{n} h",
+    m_strip: "Journée type",
     p_title: "Ma puissance",
     p_24h: "24 h",
     p_3d: "3 j",
@@ -5334,10 +5360,36 @@ export const HERO_I18N = {
     m_consumer: "Consumer",
     m_producer: "Producer",
     m_relays: "Meter relays",
-    m_relays_how: "The supplier closes these contacts on its own calendar, for example during off-peak hours. Relay 1 is the meter's physical contact (terminals C1-C2); relays 2 to 8 only exist in the tele-information: an automation can follow them to drive a water heater, heating or an EV charger without pulling a cable.",
+    m_relays_how: "Your supplier closes these contacts on its own calendar: closed means the use is allowed. Relay 1 is the meter's physical contact (terminals C1-C2); relays 2 to 8 only exist in the tele-information: an automation can follow them to drive an appliance without pulling a cable.",
     m_relay: "Relay {n}",
-    m_physical: "physical",
+    m_relays_src: "The use shown is the one recommended by the French energy regulator (CRE, SéQuélec sheet no. 17); your supplier does not have to follow it. What each relay does in your home is read from Home Assistant's history: a relay that never closes is not used by your offer.",
+    m_physical: "physical contact, terminals C1-C2",
     m_virtual: "virtual",
+    m_use_water: "Domestic hot water",
+    m_use_heating: "Main heating",
+    m_use_heating2: "Secondary heating",
+    m_use_cooling: "Air conditioning or heat pump",
+    m_use_ev: "Electric vehicle charging",
+    m_use_storage: "Storage and injection",
+    m_use_none: "No use assigned",
+    m_use_meant: "meant for: {use}",
+    m_closed_now: "Closed",
+    m_open_now: "Open",
+    m_h_loading: "Reading the history…",
+    m_h_none: "Not enough history to tell what it does.",
+    m_h_never: "Never closed in {days}.",
+    m_h_never_short: "never closed in {days}",
+    m_h_always: "Closed all the time for {days}.",
+    m_h_daily: "Closes every day from {from} to {to}{hc}.",
+    m_h_vary: "Closed about {hours} a day, at varying times{hc}.",
+    m_h_rare: "Closed {n} times in {days}{hc}.",
+    m_h_hc: ", during off-peak hours",
+    m_h_about: "around {time}",
+    m_h_seen: "Seen over {days}.",
+    m_days: "{n} days",
+    m_day_1: "1 day",
+    m_hours: "{n} h",
+    m_strip: "Typical day",
     p_title: "My power",
     p_24h: "24 h",
     p_3d: "3 d",
@@ -5821,6 +5873,132 @@ export function decodeRelais(raw) {
   return Array.from({ length: 8 }, (_, i) => Math.floor(n / 2 ** i) % 2 === 1);
 }
 
+/** What each of the 8 contacts is meant for: the default association the
+ *  energy regulator (CRE) recommends, as printed in the SéQuélec sheet n° 17
+ *  « La TIC des compteurs Linky » (November 2021). A convention, not a rule:
+ *  the supplier's offer decides what it really drives. 7 and 8 have no use
+ *  assigned. Index 0 = relay 1 (the physical contact, terminals C1-C2). */
+export const RELAY_USES = ["water", "heating", "heating2", "cooling", "ev", "storage", null, null];
+
+/** The names a user gives to their relays (`relay_names: { 1: "Ballon" }`)
+ *  -> 8 slots, null where nothing usable is given. Plain text, 32 characters. */
+export function relayNames(raw) {
+  const out = Array(8).fill(null);
+  if (!raw || typeof raw !== "object") return out;
+  for (let i = 0; i < 8; i++) {
+    const v = Array.isArray(raw) ? raw[i] : raw[i + 1] ?? raw[String(i + 1)];
+    if (typeof v !== "string") continue;
+    const name = v.replace(/\s+/g, " ").trim().slice(0, 32);
+    if (name) out[i] = name;
+  }
+  return out;
+}
+
+const RELAY_CLOCKS = new Map();
+/** Minute of the local day (0-1439) of a timestamp. */
+function relayMinute(ts, timeZone) {
+  const key = timeZone || "";
+  if (!RELAY_CLOCKS.has(key)) {
+    let fmt;
+    try {
+      fmt = new Intl.DateTimeFormat("en-GB", { timeZone: timeZone || undefined, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    } catch (err) {
+      fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    }
+    RELAY_CLOCKS.set(key, fmt);
+  }
+  const parts = RELAY_CLOCKS.get(key).formatToParts(new Date(ts));
+  const get = (type) => Number((parts.find((x) => x.type === type) || {}).value);
+  return (get("hour") % 24) * 60 + get("minute");
+}
+
+/** The usual minute of a list of minutes of the day: the same minute at
+ *  least 6 times out of 10 -> exact; else the median when they all sit
+ *  within half an hour -> approximate; else null. Needs 2 values. */
+function relayUsual(minutes) {
+  if (minutes.length < 2) return null;
+  const count = new Map();
+  for (const m of minutes) count.set(m, (count.get(m) || 0) + 1);
+  const [best, n] = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  if (n / minutes.length >= 0.6) return { minute: best, approx: false };
+  // around midnight 23:58 and 00:02 are neighbours: unwrap before comparing
+  const ref = minutes[0];
+  const near = minutes.map((m) => (m - ref > 720 ? m - 1440 : ref - m > 720 ? m + 1440 : m)).sort((a, b) => a - b);
+  if (near[near.length - 1] - near[0] > 30) return null;
+  const mid = near[Math.floor(near.length / 2)];
+  return { minute: ((Math.round(mid / 5) * 5) % 1440 + 1440) % 1440, approx: true };
+}
+
+/** What the relays really did, read in the history of the RELAIS value.
+ *  `rows`: [{ t (ms), v (state) }] in time order; `periods`: the same for the
+ *  tariff period label (optional), to tell a relay that follows the off-peak
+ *  hours. Stretches where the value is unknown are left out, not guessed.
+ *  -> { days, relays: 8 × { closings, share, from, to, off_peak } } where
+ *  `from` / `to` are { minute, approx } | null; null under 20 h of history. */
+export function relayHabits(rows, t1, timeZone, periods = []) {
+  const segs = [];
+  const list = (Array.isArray(rows) ? rows : []).filter((r) => r && Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
+  list.forEach((r, i) => {
+    const end = i + 1 < list.length ? list[i + 1].t : t1;
+    const bits = decodeRelais(r.v);
+    if (bits && end > r.t) segs.push({ t0: r.t, t1: end, bits });
+  });
+  const known = segs.reduce((sum, g) => sum + (g.t1 - g.t0), 0);
+  if (known < 20 * 36e5) return null;
+  // the tariff period at a given time, for the off-peak comparison
+  const labels = (Array.isArray(periods) ? periods : []).filter((r) => r && Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
+  const offPeakAt = (() => {
+    let k = 0;
+    return (ts) => {
+      while (k + 1 < labels.length && labels[k + 1].t <= ts) k++;
+      if (!labels.length || labels[k].t > ts) return null;
+      const label = String(labels[k].v ?? "").toLowerCase();
+      if (!label || label === "unknown" || label === "unavailable") return null;
+      return /(^|[^a-z])hc([^a-z]|$)|creuse/.test(label);
+    };
+  })();
+  const STEP = 5 * 60e3;
+  const samples = []; // [segment index, off-peak?] every 5 minutes of known history
+  segs.forEach((g, gi) => {
+    for (let ts = Math.ceil(g.t0 / STEP) * STEP; ts < g.t1; ts += STEP) {
+      const hc = offPeakAt(ts);
+      if (hc !== null) samples.push([gi, hc]);
+    }
+  });
+  const relays = Array.from({ length: 8 }, (_, k) => {
+    let closed = 0;
+    let closings = 0;
+    const starts = [];
+    const ends = [];
+    segs.forEach((g, gi) => {
+      if (g.bits[k]) closed += g.t1 - g.t0;
+      const prev = gi > 0 && segs[gi - 1].t1 === g.t0 ? segs[gi - 1] : null;
+      if (!prev || prev.bits[k] === g.bits[k]) return;
+      if (g.bits[k]) {
+        closings++;
+        starts.push(relayMinute(g.t0, timeZone));
+      } else ends.push(relayMinute(g.t0, timeZone));
+    });
+    let both = 0;
+    let on = 0;
+    let hcAll = 0;
+    for (const [gi, hc] of samples) {
+      const isOn = segs[gi].bits[k];
+      if (isOn) on++;
+      if (hc) hcAll++;
+      if (isOn && hc) both++;
+    }
+    return {
+      closings,
+      share: closed / known,
+      from: relayUsual(starts),
+      to: relayUsual(ends),
+      off_peak: on >= 12 && both / on >= 0.95 && both / hcAll >= 0.95,
+    };
+  });
+  return { days: known / 864e5, relays };
+}
+
 /** What deserves attention in a decoded register, worst first. */
 export function stgeAlerts(d) {
   if (!d) return [];
@@ -5857,6 +6035,8 @@ export function meterCardConfig(ctx) {
   if (m.current_price) card.period = m.current_price;
   const rte = d.rte && d.rte.present ? d.rte.entities : null;
   if (rte && rte.prochaine && d.tariff === "tempo") card.tempo_tomorrow = rte.prochaine;
+  const names = relayNames(ctx.options && ctx.options.relay_names);
+  if (names.some(Boolean)) card.relay_names = names;
   return card;
 }
 
@@ -7151,15 +7331,23 @@ ha-card { background-image: none; }
 .sub { margin-top: 20px; }
 .sub h4 { margin: 0; font-size: 14px; font-weight: 500; }
 .sub p { margin: 4px 0 0; font-size: 13px; color: var(--zl-ink2); max-width: 78ch; }
-.relays { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-@container (min-width: 620px) { .relays { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-.relay { display: block; padding: 8px 10px; border-radius: 12px; min-width: 0; border: 1px solid color-mix(in srgb, var(--zl-ink) 16%, transparent); }
+.relays { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+@container (min-width: 620px) { .relays { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.relay { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; text-align: left; padding: 10px 12px; border-radius: 12px; min-width: 0; border: 1px solid color-mix(in srgb, var(--zl-ink) 16%, transparent); }
 .relay[data-on="1"] { border-color: transparent; background: color-mix(in srgb, var(--zl-series) 22%, transparent); }
-.relay .num { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.relay .num { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; line-height: 20px; }
 .relay .num i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--zl-ink2); flex: none; }
 .relay[data-on="1"] .num i { background: var(--zl-series); border-color: var(--zl-series); }
-.relay .st { font-size: 12px; margin-top: 2px; }
-.relay .kind { font-size: 11px; color: var(--zl-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.relay .body { min-width: 0; }
+.relay .name { font-size: 14px; font-weight: 500; line-height: 20px; }
+.relay .kind { font-size: 12px; color: var(--zl-ink2); }
+.relay .habit { font-size: 13px; margin-top: 4px; }
+.relay .st { font-size: 13px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+.relay .day { max-width: 520px; margin-top: 8px; }
+.relay .day .track { position: relative; height: 10px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--zl-ink) 12%, transparent); }
+.relay .day .on { position: absolute; top: 0; bottom: 0; background: var(--zl-series); }
+.relay .day .hours { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; color: var(--zl-ink2); }
+.sub .src { font-size: 12px; margin-top: 10px; }
 .raw { margin-top: 14px; font-size: 12px; color: var(--zl-ink2); font-variant-numeric: tabular-nums; }
 `;
 
@@ -7170,10 +7358,61 @@ ha-card { background-image: none; }
       this._cfg = null;
       this._hass = null;
       this._sig = "";
+      this._habits = undefined; // undefined: not read yet · null: not enough history
+      this._loadedAt = 0;
+      this._loading = false;
+      this._timer = null;
     }
 
     static getStubConfig() {
       return { stge: "sensor.linky_status_register", relais: "sensor.linky_relais" };
+    }
+
+    connectedCallback() {
+      this._timer = setInterval(() => this._load(), 30 * 60e3);
+      // a page opened in a background tab reads its history once it is shown
+      this._onShow = () => { if (this._habits === undefined) this._load(); };
+      document.addEventListener("visibilitychange", this._onShow);
+      this._load();
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+      this._timer = null;
+      document.removeEventListener("visibilitychange", this._onShow);
+    }
+
+    /** What the relays did over the last 10 days (history of RELAIS, and of
+     *  the tariff period to recognise the off-peak hours). */
+    async _load() {
+      const { _hass: hass, _cfg: cfg } = this;
+      if (!hass || !cfg || !cfg.relais || this._loading || !this.isConnected) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - this._loadedAt < 60e3) return;
+      this._loading = true;
+      const now = Date.now();
+      let habits = null;
+      try {
+        const ids = [cfg.relais, cfg.period].filter(Boolean);
+        const res = (await hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(now - 10 * 864e5).toISOString(),
+          end_time: new Date(now).toISOString(),
+          entity_ids: ids,
+          minimal_response: true,
+          no_attributes: true,
+          significant_changes_only: false,
+        })) || {};
+        const rows = (id) => (Array.isArray(res[id]) ? res[id] : []).map((r) => ({ t: Number(r.lu ?? r.lc) * 1000, v: r.s }));
+        habits = relayHabits(rows(cfg.relais), now, hass.config && hass.config.time_zone, cfg.period ? rows(cfg.period) : []);
+      } catch (err) {
+        habits = null;
+      }
+      this._habits = habits;
+      this._loadedAt = Date.now();
+      this._loading = false;
+      this._sig = "";
+      this._render();
     }
 
     setConfig(config) {
@@ -7188,11 +7427,13 @@ ha-card { background-image: none; }
 
     set hass(hass) {
       this._hass = hass;
-      if (this._cfg) this._render();
+      if (!this._cfg) return;
+      this._render();
+      if (Date.now() - this._loadedAt > 30 * 60e3) this._load();
     }
 
     getCardSize() {
-      return 5;
+      return 8;
     }
 
     getGridOptions() {
@@ -7216,7 +7457,7 @@ ha-card { background-image: none; }
       const period = this._state(cfg.period);
       const dark = !!(hass.themes && hass.themes.darkMode);
       const rteTomorrow = this._state(cfg.tempo_tomorrow);
-      const sig = JSON.stringify([rawStge, rawRelais, period, dark, new Date().getHours() < 6, rteTomorrow]);
+      const sig = JSON.stringify([rawStge, rawRelais, period, dark, new Date().getHours() < 6, rteTomorrow, this._loadedAt]);
       if (sig === this._sig) return;
       this._sig = sig;
       this.toggleAttribute("dark", dark);
@@ -7228,7 +7469,7 @@ ha-card { background-image: none; }
         <div class="head"><h3></h3><span class="state"><span class="ico"></span><span id="stateText"></span></span></div>
         <div class="alerts" id="alerts"></div>
         <div class="facts" id="facts"></div>
-        <div class="sub" id="relaySub"><h4></h4><p></p><div class="relays" id="relays"></div></div>
+        <div class="sub" id="relaySub"><h4></h4><p></p><div class="relays" id="relays"></div><p class="src"></p></div>
         <div class="raw" id="raw"></div>
       </div></ha-card>`;
       const $ = (sel) => root.querySelector(sel);
@@ -7288,17 +7529,69 @@ ha-card { background-image: none; }
       if (relays) {
         sub.querySelector("h4").textContent = t("m_relays");
         sub.querySelector("p").textContent = t("m_relays_how");
+        sub.querySelector(".src").textContent = t("m_relays_src");
+        const habits = this._habits;
+        const names = relayNames(cfg.relay_names);
+        const el = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? "" });
+        const clock = (u) => {
+          const hhmm = `${String(Math.floor(u.minute / 60)).padStart(2, "0")}:${String(u.minute % 60).padStart(2, "0")}`;
+          return u.approx ? t("m_h_about", { time: hhmm }) : hhmm;
+        };
+        const days = habits ? (Math.round(habits.days) <= 1 ? t("m_day_1") : t("m_days", { n: Math.round(habits.days) })) : "";
         relays.forEach((closed, i) => {
+          const h = habits ? habits.relays[i] : null;
+          const used = !!h && h.share > 0;
+          const use = RELAY_USES[i] ? t(`m_use_${RELAY_USES[i]}`) : null;
           const b = document.createElement("button");
           b.type = "button";
           b.className = "relay";
           b.dataset.on = closed ? "1" : "0";
-          b.setAttribute("aria-label", `${t("m_relay", { n: i + 1 })} : ${t(closed ? "m_closed" : "m_open")}`);
-          const num = document.createElement("div");
-          num.className = "num";
+          b.dataset.seen = used ? "1" : "0";
+          const num = el("span", "num");
           num.append(document.createElement("i"), String(i + 1));
-          b.append(num, Object.assign(document.createElement("div"), { className: "st", textContent: t(closed ? "m_closed" : "m_open") }),
-            Object.assign(document.createElement("div"), { className: "kind", textContent: t(i === 0 ? "m_physical" : "m_virtual") }));
+          const body = el("span", "body");
+          const title = names[i] || use || t("m_use_none");
+          const kind = [t(i === 0 ? "m_physical" : "m_virtual"), names[i] && use ? t("m_use_meant", { use: use.toLowerCase() }) : null].filter(Boolean).join(" · ");
+          let habit;
+          if (habits === undefined) habit = t("m_h_loading");
+          else if (!h) habit = t("m_h_none");
+          else if (!used) habit = t("m_h_never", { days });
+          else if (h.share > 0.999) habit = t("m_h_always", { days });
+          else {
+            const hc = h.off_peak ? t("m_h_hc") : "";
+            if (h.from && h.to) habit = t("m_h_daily", { from: clock(h.from), to: clock(h.to), hc });
+            else if (h.closings >= 3) habit = t("m_h_vary", { hours: t("m_hours", { n: Math.max(1, Math.round(h.share * 24)) }), hc });
+            else habit = t("m_h_rare", { n: h.closings, days, hc });
+            if (h.from && h.to) habit += ` ${t("m_h_seen", { days })}`;
+          }
+          const idle = !!h && !used;
+          body.append(el("span", "name", title), document.createElement("br"), el("span", "kind", idle ? `${kind} · ${t("m_h_never_short", { days })}` : kind));
+          if (!idle) body.append(el("div", "habit", habit));
+          if (used && h.from && h.to && h.share <= 0.999) {
+            // the typical day, midnight to midnight: one filled stretch, split in two when it runs past midnight
+            const pct = (m) => `${((m / 1440) * 100).toFixed(2)}%`;
+            const a = h.from.minute;
+            const z = h.to.minute;
+            const spans = a < z ? [[a, z]] : [[0, z], [a, 1440]];
+            const strip = el("div", "day");
+            strip.setAttribute("role", "img");
+            strip.setAttribute("aria-label", `${t("m_strip")} : ${clock(h.from)} – ${clock(h.to)}`);
+            const track = el("div", "track");
+            for (const [m0, m1] of spans) {
+              if (m1 <= m0) continue;
+              const on = el("span", "on");
+              on.style.left = pct(m0);
+              on.style.width = pct(m1 - m0);
+              track.append(on);
+            }
+            const hours = el("div", "hours");
+            for (const hour of [0, 6, 12, 18, 24]) hours.append(el("span", "", `${hour} h`));
+            strip.append(track, hours);
+            body.append(strip);
+          }
+          const state = t(closed ? "m_closed_now" : "m_open_now");
+          b.setAttribute("aria-label", `${t("m_relay", { n: i + 1 })}, ${title} : ${state}. ${habit}`);
+          b.append(num, body, el("span", "st", state));
           b.addEventListener("click", () => this._moreInfo(cfg.relais));
           $("#relays").append(b);
         });

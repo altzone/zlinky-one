@@ -112,6 +112,21 @@ const hass = {
         out[eid] = peaks.map((v, i) => ({ s: String(v), lu: (t1 - (peaks.length - 1 - i) * 864e5) / 1000 - 3600 }));
       } else if (eid === E("umoy1")) {
         out[eid] = Array.from({ length: 240 }, (_, i) => ({ s: String(236 + ((i * 7) % 6) + (scene === "rouge" && i % 97 === 0 ? 19 : 0)), lu: (t1 - (240 - i) * 3600e3) / 1000 }));
+      } else if (eid === E("relais") || eid === E("ltarf")) {
+        // relay 1 follows the off-peak hours (22:00 to 06:00); in the "rouge" scene relay 3 also closes an hour a day, never at the same time
+        const rows = [];
+        const day = new Date(t0);
+        day.setHours(0, 0, 0, 0);
+        for (let d = 0; day.getTime() + d * 864e5 < t1; d++) {
+          const at = (h, m = 0) => day.getTime() + d * 864e5 + h * 36e5 + m * 6e4;
+          const marks = eid === E("ltarf")
+            ? [[at(0), "HC BLEU"], [at(6), "HP BLEU"], [at(22), "HC BLEU"]]
+            : scene === "rouge"
+              ? [[at(0), "1"], [at(6), "0"], [at(11, d * 23), "4"], [at(12, d * 23), "0"], [at(22), "1"]]
+              : [[at(0), "1"], [at(6), "0"], [at(22), "1"]];
+          for (const [ts, v] of marks) if (ts >= t0 && ts <= t1) rows.push({ s: v, lu: ts / 1000 });
+        }
+        out[eid] = rows;
       } else {
         const key = eid.replace("sensor.linky_", "");
         out[eid] = [{ s: String(start[key]), lu: t0 / 1000 }];
@@ -190,7 +205,8 @@ const energyConfig = scene === "base"
   : { type: "custom:zlinky-energy-card", lang: tempoConfig.lang, tariff: "tempo", indexes: tempoConfig.indexes, prices: tempoConfig.prices,
       total_index: E("east"), subscription_monthly: 15.5 };
 const meterConfig = { type: "custom:zlinky-meter-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo",
-  stge: E("stge"), relais: E("relais"), period: E("ltarf") };
+  stge: E("stge"), relais: E("relais"), period: E("ltarf"),
+  ...(q.get("names") ? { relay_names: { 1: "Ballon du garage", 5: "Borne de recharge" } } : {}) };
 if (q.get("rte") === "0") { delete tempoConfig.tempo; tempoConfig.stge = E("stge"); }
 const insightsConfig = { type: "custom:zlinky-insights-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo", pref_va: 6000,
   load: E("ccasn"), peak_prev: E("smaxsn_1"), peak_today: E("smaxsn"), voltage: E("umoy1"), prices: tempoConfig.prices, period: E("ltarf"), stge: E("stge") };
