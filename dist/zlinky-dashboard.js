@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.7";
+export const VERSION = "2.0.0-beta.8";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -1099,6 +1099,23 @@ export function detectTariff(hass, map, options = {}) {
   return "unknown";
 }
 
+/** Which EASF index counts the off-peak hours of an HC/HP contract. Enedis
+ *  leaves the order to the supplier's calendar: EASF01 is off-peak on the
+ *  regulated tariff, nothing guarantees it elsewhere. The meter says it
+ *  itself — NTARF is the index being filled right now, LTARF its name — so
+ *  when both can be read and contradict the usual order, the two are swapped.
+ *  `checked` is false when the meter could not be asked. */
+export function hchpOrder(states, map) {
+  const read = (eid) => (eid && states && states[eid] ? String(states[eid].state) : "");
+  const label = read(map && map.current_price).toUpperCase();
+  const n = Number(read(map && map.current_index_tarif));
+  const hc = /CREUSE|^HC\b/.test(label);
+  const hp = /PLEINE|^HP\b/.test(label);
+  const checked = (n === 1 || n === 2) && hc !== hp;
+  const swapped = checked && (hc ? n === 2 : n === 1);
+  return { hc: swapped ? 2 : 1, hp: swapped ? 1 : 2, swapped, checked };
+}
+
 /** Resolve instantaneous-VA entities, handling both naming schemes in tri:
  *  - property naming: total = total_apparent_power, phase1 = apparent_power (SINSTS1)
  *  - label naming:    total = "sinsts" (lands in apparent_power), phase1 = "sinsts1"
@@ -1278,6 +1295,7 @@ export async function discover(hass, options = {}) {
     isTri,
     isProducer,
     tariff,
+    hchp: tariff === "hchp" ? hchpOrder(hass.states, map) : null,
     prefVA,
     powerEntity: power.total,
     phasePowerEntities: power.phases,
@@ -1546,9 +1564,10 @@ export function energyPricesFromPrefs(prefs, map, tariff, states = {}) {
     TEMPO_KEYS.forEach((k, i) => { if (byTier[i + 1] !== undefined) tempo[k] = byTier[i + 1]; });
     if (Object.keys(tempo).length) prices = { tempo };
   } else if (tariff === "hchp" || tariff === "hchp+") {
+    const order = tariff === "hchp" ? hchpOrder(states, map) : { hc: 1, hp: 2 };
     const o = {};
-    if (byTier[1] !== undefined) o.hc = byTier[1];
-    if (byTier[2] !== undefined) o.hp = byTier[2];
+    if (byTier[order.hc] !== undefined) o.hc = byTier[order.hc];
+    if (byTier[order.hp] !== undefined) o.hp = byTier[order.hp];
     if (Object.keys(o).length) prices = o;
   } else if (tariff === "base") {
     const v = byTier[1] !== undefined ? byTier[1] : byTier[0];
@@ -2684,16 +2703,26 @@ function identityCards(ctx) {
   return { type: "markdown", title: `🪪 ${t("group.identity_card")}`, content: lines.join("\n") };
 }
 
+/** Blue days of the Tempo cycle (1 September -> 31 August) that holds `now`:
+ *  22 red and 43 white days are fixed and blue takes the rest — 300, or 301
+ *  when the cycle holds a 29 February. */
+export function tempoBlueDays(now = Date.now()) {
+  const d = new Date(now);
+  const endYear = d.getMonth() >= 8 ? d.getFullYear() + 1 : d.getFullYear();
+  return (endYear % 4 === 0 && endYear % 100 !== 0) || endYear % 400 === 0 ? 301 : 300;
+}
+
 /** Details "Mon cycle Tempo" (tempo + RTE Tempo only): days placed vs the
- *  official yearly quotas (300 blue / 43 white / 22 red, cycle Sep 1 -> Aug 31)
- *  with true colors, plus the next cycle reset as a relative date.
+ *  official yearly quotas (300 or 301 blue / 43 white / 22 red, cycle
+ *  Sep 1 -> Aug 31) with true colors, plus the next cycle reset as a
+ *  relative date.
  */
 function tempoCycleCard(ctx) {
   const { discovery: d, deps, t } = ctx;
   const rte = d.rte;
   if (d.tariff !== "tempo" || !rte || !rte.present) return null;
   const e = rte.entities;
-  const QUOTA = { bleu: 300, blanc: 43, rouge: 22 };
+  const QUOTA = { bleu: tempoBlueDays(ctx.now), blanc: 43, rouge: 22 };
   const MUSH_COLOR = { bleu: "blue", blanc: "grey", rouge: "red" };
   const EMOJI = { bleu: "🔵", blanc: "⚪", rouge: "🔴" };
   const colors = ["bleu", "blanc", "rouge"].filter((c) => e.joursPlaces[c]);
@@ -3166,6 +3195,14 @@ export function thresholds(prefVA) {
   return { max, warn: Math.round(0.6 * max), crit: Math.round(0.85 * max) };
 }
 
+/** True when the scale is the contract (PREF) or the user's own gauge_max:
+ *  only then do "60 % / 85 %" mean anything. Without either, 9000 VA is a
+ *  drawing scale and not a limit, so nothing is coloured as a warning. */
+function powerScaleKnown(ctx) {
+  const userMax = Number(ctx.options.gauge_max);
+  return (Number.isFinite(userMax) && userMax > 0) || Boolean(ctx.discovery.prefVA);
+}
+
 /** Gauge / hero graph ceiling: gauge_max option (coerced), else PREF, else
  *  9000 VA — validateOptions emits the warning for a bad gauge_max. */
 function powerMax(ctx) {
@@ -3337,7 +3374,7 @@ function gaugeCard(ctx, { half = false } = {}) {
     min: 0,
     max: th.max,
     needle: true,
-    severity: { green: 0, yellow: th.warn, red: th.crit },
+    ...(powerScaleKnown(ctx) ? { severity: { green: 0, yellow: th.warn, red: th.crit } } : {}),
     // half width only when the mushroom big number sits beside it; alone it
     // takes the full section width (no blank right half).
     grid_options: { columns: half ? 6 : "full", rows: 4 },
@@ -3377,9 +3414,10 @@ function bigNumberPowerCard(ctx) {
       t("power.over", { pct: "{{ pct }}", over: `{{ (p - ${pref}) | int }}` }) +
       `{% endif %}{% endif %}`
     : `{% set v = states('${power}') %}{{ ((v | int) ~ ' VA · ${t("power.no_pref")}') if is_number(v) else '${JINJA_DASH}' }}`;
-  const colorJinja =
-    `{% set p = states('${power}') | float(0) %}` +
-    `{{ 'red' if p >= ${th.crit} else 'amber' if p >= ${th.warn} else 'green' }}`;
+  const colorJinja = powerScaleKnown(ctx)
+    ? `{% set p = states('${power}') | float(0) %}` +
+      `{{ 'red' if p >= ${th.crit} else 'amber' if p >= ${th.warn} else 'green' }}`
+    : "blue";
   const card = {
     type: "custom:mushroom-template-card",
     entity: d.activePowerEntity || power,
@@ -3447,13 +3485,15 @@ function heroPowerGraphCard(ctx) {
       decimals: 0,
       hour24: true,
       show: { state: true, name: true, icon: true, fill: "fade", points: "hover", labels: true, legend: false },
-      color_thresholds_transition: "smooth",
-      color_thresholds: [
-        { value: 0, color: RAMP.ok },
-        { value: Math.round(0.45 * max), color: RAMP.ok },
-        { value: th.warn, color: RAMP.warn },
-        { value: th.crit, color: RAMP.crit },
-      ],
+      ...(powerScaleKnown(ctx) ? {
+        color_thresholds_transition: "smooth",
+        color_thresholds: [
+          { value: 0, color: RAMP.ok },
+          { value: Math.round(0.45 * max), color: RAMP.ok },
+          { value: th.warn, color: RAMP.warn },
+          { value: th.crit, color: RAMP.crit },
+        ],
+      } : {}),
       grid_options: { columns: "full" },
     },
   });
@@ -4147,11 +4187,13 @@ export function tariffTraces(ctx) {
   const m = d.map;
   const mk = (prop, name, color) => (m[prop] ? { prop, entity: m[prop], name, color } : null);
   switch (d.tariff) {
-    case "hchp":
+    case "hchp": {
+      const o = d.hchp || { hc: 1, hp: 2 };
       return [
-        mk("current_tier1_summ_delivered", t("tariff.hc"), "#3182bd"),
-        mk("current_tier2_summ_delivered", t("tariff.hp"), "#e6550d"),
+        mk(`current_tier${o.hc}_summ_delivered`, t("tariff.hc"), "#3182bd"),
+        mk(`current_tier${o.hp}_summ_delivered`, t("tariff.hp"), "#e6550d"),
       ].filter(Boolean);
+    }
     case "hchp+": {
       // "H SUPER CREUSES": show every populated EASF01-06 (DESIGN §3.3)
       const names = [t("tariff.hc"), t("tariff.hp"), "EASF03", "EASF04", "EASF05", "EASF06"];
@@ -4304,7 +4346,8 @@ function plotlyCostCard(ctx, traces, { period = "month" } = {}) {
       case "hchp": {
         const n = /tier(\d+)/.exec(prop);
         if (!n) return NaN;
-        return Number(n[1]) % 2 === 1 ? Number(prices.hc) : Number(prices.hp);
+        const o = ctx.discovery.hchp || { hc: 1, hp: 2 };
+        return Number(n[1]) === o.hc ? Number(prices.hc) : Number(n[1]) === o.hp ? Number(prices.hp) : NaN;
       }
       case "hchp+": {
         // Super-creuses tiers 3-6 are NOT plain HC/HP registers
@@ -4824,15 +4867,18 @@ export class ZlinkyEnergyViewStrategy {
         if (pricing.source !== "energy") costCards.push(captionCard(ctx, t("expl.energy_native_prices")));
       }
     }
+    // energy on a period without a price is left out of the totals: say which
+    const costPartial = () => {
+      const lacking = missingPriceKeys(pricing.prices, d.tariff);
+      return lacking.length ? ` ${t("expl.cost_partial", { list: lacking.map((k) => heroT(lang)(`k_${k}`)).join(", ") })}` : "";
+    };
     const costSource = () => {
       const gm = pricing.grid_meta;
       const src = pricing.source === "grid" || pricing.source === "bundled"
         ? t(`src.${pricing.source}`, { date: fmtDate(gm ? gm.applicable_from : "?", lang) })
         : t(`src.${pricing.source}`);
       const sub = Number(pricing.prices && pricing.prices.subscription_monthly) > 0;
-      const lacking = missingPriceKeys(pricing.prices, d.tariff);
-      return `${t(sub ? "expl.cost" : "expl.cost_nosub")} ${t("expl.cost_source", { src })}` +
-        (lacking.length ? ` ${t("expl.cost_partial", { list: lacking.map((k) => heroT(lang)(`k_${k}`)).join(", ") })}` : "");
+      return `${t(sub ? "expl.cost" : "expl.cost_nosub")} ${t("expl.cost_source", { src })}${costPartial()}`;
     };
 
     if (ctx.deps.plotly) {
@@ -4847,7 +4893,7 @@ export class ZlinkyEnergyViewStrategy {
       );
       if (priced) {
         const daily = plotlyCostCard(ctx, traces, { period: "day" });
-        if (daily.card && !energyCard) costCards.push(...withCaption(ctx, daily.card, t("expl.daily_cost")));
+        if (daily.card && !energyCard) costCards.push(...withCaption(ctx, daily.card, `${t("expl.daily_cost")}${costPartial()}`));
         const { card: cost, reason } = plotlyCostCard(ctx, traces, { period: "month" });
         if (cost) costCards.push(...withCaption(ctx, cost, costSource()));
         else if (reason === "no_stats") costCards.push(markdownWarning(t, t("warn.cost_needs_stats")));
@@ -4911,7 +4957,7 @@ export class ZlinkyDetailsViewStrategy {
     // 3 — supplier indexes, localized per tariff
     const easfNames = {
       tempo: [t("tempo.hc_bleu"), t("tempo.hp_bleu"), t("tempo.hc_blanc"), t("tempo.hp_blanc"), t("tempo.hc_rouge"), t("tempo.hp_rouge")],
-      hchp: [t("tariff.hc"), t("tariff.hp")],
+      hchp: d.hchp && d.hchp.swapped ? [t("tariff.hp"), t("tariff.hc")] : [t("tariff.hc"), t("tariff.hp")],
       "hchp+": [t("tariff.hc"), t("tariff.hp")],
       base: [t("tariff.base")],
     }[d.tariff] || [];
@@ -5709,8 +5755,11 @@ export function heroCardConfig(ctx) {
     if (p && p.tempo) prices = { ...p.tempo };
   } else if (d.tariff === "hchp" || d.tariff === "hchp+") {
     indexes = {};
-    if (m.current_tier1_summ_delivered) indexes.hc = m.current_tier1_summ_delivered;
-    if (m.current_tier2_summ_delivered) indexes.hp = m.current_tier2_summ_delivered;
+    const order = (d.tariff === "hchp" && d.hchp) || { hc: 1, hp: 2 };
+    const hcId = m[`current_tier${order.hc}_summ_delivered`];
+    const hpId = m[`current_tier${order.hp}_summ_delivered`];
+    if (hcId) indexes.hc = hcId;
+    if (hpId) indexes.hp = hpId;
     // Super-creuses tiers 3-6 are not plain HC/HP: the day total comes from EAST.
     if (d.tariff === "hchp+" && m.current_summ_delivered) indexes = { base: m.current_summ_delivered };
     if (p && d.tariff === "hchp") prices = { hc: p.hc, hp: p.hp };
@@ -5817,6 +5866,36 @@ export function energyYmd(ts, timeZone) {
   return { ym: `${get("year")}-${get("month")}`, year: Number(get("year")), month: Number(get("month")), day: Number(get("day")) };
 }
 
+const DAY_CLOCKS = new Map();
+/** Start (epoch ms) of the local day that holds `ts` in `timeZone` (the
+ *  browser's when omitted) — also on the two days a year the clocks change,
+ *  which last 23 and 25 hours. */
+export function energyDayStart(ts, timeZone) {
+  const key = timeZone || "";
+  if (!DAY_CLOCKS.has(key)) {
+    const opts = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
+    let fmt;
+    try {
+      fmt = new Intl.DateTimeFormat("en-GB", { timeZone: timeZone || undefined, ...opts });
+    } catch (err) {
+      fmt = new Intl.DateTimeFormat("en-GB", opts);
+    }
+    DAY_CLOCKS.set(key, fmt);
+  }
+  const clock = (t) => {
+    const parts = DAY_CLOCKS.get(key).formatToParts(new Date(t));
+    const get = (type) => Number((parts.find((x) => x.type === type) || {}).value) || 0;
+    return { day: get("day"), ms: ((get("hour") * 60 + get("minute")) * 60 + get("second")) * 1000 };
+  };
+  const t = Math.floor(Number(ts) / 1000) * 1000;
+  const here = clock(t);
+  let start = t - here.ms;
+  // a clock change between midnight and `ts` leaves that first guess an hour off
+  const there = clock(start);
+  if (there.ms !== 0) start += there.day === here.day ? -there.ms : 864e5 - there.ms;
+  return start;
+}
+
 /** Today, yesterday, month to date and an end-of-month estimate.
  *  `days` comes from energyDays; the last record is the running day and
  *  `live` (optional {kwh, total, cost}) replaces its figures with values
@@ -5865,16 +5944,18 @@ export function energySummary(days, { now = Date.now(), timeZone, live = null } 
 
 /** How today compares with the same time of day over the previous days.
  *  `rows` are hourly statistics (change, kWh) of the total index, `skip` the
- *  day starts to leave out (outage / catch-up days). Returns null without at
- *  least three comparable days. */
-export function energyPace(rows, { now = Date.now(), dayStart, todayKwh, skip = [] } = {}) {
+ *  day starts to leave out (outage / catch-up days). With `timeZone` the
+ *  earlier days start at their own local midnight, so the week after a clock
+ *  change is still compared hour for hour. Returns null without at least
+ *  three comparable days. */
+export function energyPace(rows, { now = Date.now(), dayStart, todayKwh, skip = [], timeZone = null } = {}) {
   if (!rows || !rows.length || !Number.isFinite(dayStart) || !Number.isFinite(todayKwh)) return null;
   const DAY = 24 * 3600e3;
   const elapsed = now - dayStart;
   if (elapsed < 2 * 3600e3) return null; // too early in the day to compare
   const sums = [];
   for (let k = 1; k <= 7; k++) {
-    const from = dayStart - k * DAY;
+    const from = timeZone ? energyDayStart(dayStart - k * DAY + DAY / 2, timeZone) : dayStart - k * DAY;
     if (skip.some((s) => Math.abs(s - from) < 2 * 3600e3)) continue;
     const to = from + elapsed;
     let sum = 0;
@@ -6643,7 +6724,7 @@ function defineZlinkyCards() {
       const watts = measured !== null ? measured : heroWatts(s, cfg.watts_curve || cfg.non_active_var);
       const hasModel = measured !== null || heroNum(cfg.non_active_var) > 0;
       // a new day: yesterday's midnight indexes are no longer a baseline
-      if (this._startDay && this._startDay !== new Date(new Date().setHours(0, 0, 0, 0)).toDateString()) {
+      if (this._startDay && this._startDay !== String(energyDayStart(Date.now(), this._hass && this._hass.config && this._hass.config.time_zone))) {
         this._start = null;
         this._startDay = "";
         this._loadedAt = 0;
@@ -6750,9 +6831,8 @@ function defineZlinkyCards() {
           significant_changes_only: false,
         });
         this._series = heroBuckets((hist && hist[cfg.power]) || [], t0, t1);
-        const midnight = new Date();
-        midnight.setHours(0, 0, 0, 0);
-        const day = midnight.toDateString();
+        const midnight = new Date(energyDayStart(Date.now(), hass.config && hass.config.time_zone));
+        const day = String(midnight.getTime());
         const ids = Object.values(cfg.indexes || {});
         if (ids.length && day !== this._startDay) {
           // The index at midnight = its last 5-minute statistic before
@@ -7217,7 +7297,7 @@ ha-card { background-image: none; }
       const days = this._days || [];
       const lastStart = days.length ? days[days.length - 1].start : NaN;
       const pace = sum.today
-        ? energyPace(this._hours, { dayStart: this._dayStart ?? lastStart, todayKwh: sum.today.total, skip: days.filter((d) => d.gap || d.catchup).map((d) => d.start) })
+        ? energyPace(this._hours, { dayStart: this._dayStart ?? lastStart, todayKwh: sum.today.total, timeZone: this._tz, skip: days.filter((d) => d.gap || d.catchup).map((d) => d.start) })
         : null;
       if (pace && pace.ratio !== null) {
         const pct = Math.round((pace.ratio - 1) * 100);
@@ -7236,8 +7316,7 @@ ha-card { background-image: none; }
       this._loading = true;
       try {
         const ids = this._keys.map((k) => cfg.indexes[k]);
-        const from = new Date(Date.now() - (ENERGY_DAYS + 6) * 24 * 3600e3);
-        from.setHours(0, 0, 0, 0);
+        const from = new Date(energyDayStart(Date.now() - (ENERGY_DAYS + 6) * 24 * 3600e3, this._tz));
         const stats = await hass.callWS({
           type: "recorder/statistics_during_period",
           start_time: from.toISOString(),
@@ -7251,7 +7330,7 @@ ha-card { background-image: none; }
         const cur = energyYmd(Date.now(), this._tz);
         const lastYmd = last ? energyYmd(last.start + 12 * 3600e3, this._tz) : null;
         // start of the running day, on Home Assistant's own day boundary
-        this._dayStart = last ? (lastYmd.ym === cur.ym && lastYmd.day === cur.day ? last.start : last.start + 24 * 3600e3) : undefined;
+        this._dayStart = last ? (lastYmd.ym === cur.ym && lastYmd.day === cur.day ? last.start : energyDayStart(Date.now(), this._tz)) : undefined;
         const paceId = cfg.total_index || (ids.length === 1 ? ids[0] : null);
         if (paceId && Number.isFinite(this._dayStart)) {
           const hours = await hass.callWS({
@@ -7284,7 +7363,7 @@ ha-card { background-image: none; }
         const cur = energyYmd(Date.now(), this._tz);
         const ymd = energyYmd(last.start + 12 * 3600e3, this._tz);
         if (ymd.ym === cur.ym && ymd.day === cur.day) Object.assign(last, live, { running: true });
-        else days.push({ start: last.start + 24 * 3600e3, end: {}, gap: false, catchup: false, running: true, ...live });
+        else days.push({ start: energyDayStart(Date.now(), this._tz), end: {}, gap: false, catchup: false, running: true, ...live });
       } else if (days.length) days[days.length - 1].running = true;
       return days.slice(-count);
     }
@@ -7872,8 +7951,7 @@ ha-card { background-image: none; }
         const keys = Object.keys(cfg.indexes).filter((k) => typeof cfg.indexes[k] === "string");
         const ids = keys.map((k) => cfg.indexes[k]);
         const now = Date.now();
-        const from = new Date(now - 366 * 864e5);
-        from.setHours(0, 0, 0, 0);
+        const from = new Date(energyDayStart(now - 366 * 864e5, hass.config && hass.config.time_zone));
         const stats = await hass.callWS({
           type: "recorder/statistics_during_period",
           start_time: from.toISOString(),

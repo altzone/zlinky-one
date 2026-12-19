@@ -2934,6 +2934,76 @@ for (const name of order) {
     assert(mod.energyPace(hourly, { now: D0 + 9 * DAY + 3600e3, dayStart: D0 + 9 * DAY, todayKwh: 1 }) === null, "v20 energyPace: too early in the day -> nothing");
     assert(mod.energyPace(hourly.slice(-40), { now, dayStart: D0 + 9 * DAY, todayKwh: 3 }) === null, "v20 energyPace: under three days of history -> nothing");
 
+    // ── audit: clock changes, HC/HP order read from the meter, Tempo cycle, scale without a contract ──
+    {
+      const PARIS = "Europe/Paris";
+      const at = (y, mo, d, h, mi = 0) => Date.UTC(y, mo - 1, d, h, mi);
+      assert(mod.energyDayStart(at(2026, 12, 19, 14, 30), PARIS) === at(2026, 12, 18, 23), "audit energyDayStart: a winter day starts at 23:00 UTC");
+      assert(mod.energyDayStart(at(2026, 7, 14, 21, 59), PARIS) === at(2026, 7, 13, 22) && mod.energyDayStart(at(2026, 7, 14, 22), PARIS) === at(2026, 7, 14, 22),
+        "audit energyDayStart: a summer day, and midnight itself");
+      assert(mod.energyDayStart(at(2026, 3, 29, 10), PARIS) === at(2026, 3, 28, 23) && mod.energyDayStart(at(2026, 3, 29, 21, 59), PARIS) === at(2026, 3, 28, 23) &&
+        mod.energyDayStart(at(2026, 3, 29, 22), PARIS) === at(2026, 3, 29, 22), "audit energyDayStart: the 23-hour day of March");
+      assert(mod.energyDayStart(at(2026, 10, 25, 0, 30), PARIS) === at(2026, 10, 24, 22) && mod.energyDayStart(at(2026, 10, 25, 22, 59), PARIS) === at(2026, 10, 24, 22) &&
+        mod.energyDayStart(at(2026, 10, 25, 23), PARIS) === at(2026, 10, 25, 23), "audit energyDayStart: the 25-hour day of October");
+      assert(mod.energyDayStart(at(2026, 12, 19, 14, 30), "UTC") === at(2026, 12, 19, 0) && Number.isFinite(mod.energyDayStart(at(2026, 12, 19, 14, 30), "Not/AZone")),
+        "audit energyDayStart: another zone, and an unknown one falls back to the local clock");
+      // the week after the October change: 5 kWh in the hour after local midnight, 1 kWh every other hour
+      const H = 3600e3;
+      const shape = [];
+      for (let t = at(2026, 10, 18, 22); t < at(2026, 10, 29, 23); t += H) shape.push({ start: t, end: t + H, change: mod.energyDayStart(t, PARIS) === t ? 5 : 1 });
+      const today = at(2026, 10, 27, 23); // 28 October, 00:00 in Paris
+      const aware = mod.energyPace(shape, { now: today + 10 * H, dayStart: today, todayKwh: 14, timeZone: PARIS });
+      const naive = mod.energyPace(shape, { now: today + 10 * H, dayStart: today, todayKwh: 14 });
+      assert(aware && aware.days === 7 && near(aware.usual, 14) && near(aware.ratio, 1), `audit energyPace: each earlier day starts at its own midnight (${JSON.stringify(aware)})`);
+      assert(naive && naive.usual < 14, "audit energyPace: without the zone, days before the change start an hour late (what the card no longer does)");
+
+      const hmap = { current_price: "s.l", current_index_tarif: "s.n", current_tier1_summ_delivered: "s.e1", current_tier2_summ_delivered: "s.e2" };
+      const hst = (l, n) => ({ "s.l": { state: l }, ...(n === undefined ? {} : { "s.n": { state: String(n) } }) });
+      const ord = (l, n) => JSON.stringify(mod.hchpOrder(hst(l, n), hmap));
+      const USUAL = JSON.stringify({ hc: 1, hp: 2, swapped: false, checked: true });
+      const SWAPPED = JSON.stringify({ hc: 2, hp: 1, swapped: true, checked: true });
+      const UNKNOWN = JSON.stringify({ hc: 1, hp: 2, swapped: false, checked: false });
+      assert(ord("HEURES CREUSES", 1) === USUAL && ord("HEURE PLEINE", 2) === USUAL && ord("HC", "1.0") === USUAL, "audit hchpOrder: the meter confirms EASF01 = off-peak");
+      assert(ord("HEURE CREUSE", 2) === SWAPPED && ord("HEURES PLEINES", 1) === SWAPPED && ord("HP", 1) === SWAPPED, "audit hchpOrder: the meter says EASF01 = peak -> swapped");
+      assert(ord("HEURES CREUSES") === UNKNOWN && ord("unavailable", 2) === UNKNOWN && ord("HEURE NORMALE", 1) === UNKNOWN && ord("HEURES CREUSES", 3) === UNKNOWN &&
+        JSON.stringify(mod.hchpOrder(null, null)) === UNKNOWN, "audit hchpOrder: nothing to read -> the usual order, flagged unchecked");
+      const flows = { energy_sources: [{ type: "grid", flow_from: [{ stat_energy_from: "s.e1", number_energy_price: 0.25 }, { stat_energy_from: "s.e2", number_energy_price: 0.16 }] }] };
+      const epSwap = mod.energyPricesFromPrefs(flows, hmap, "hchp", hst("HEURES PLEINES", 1));
+      const epUsual = mod.energyPricesFromPrefs(flows, hmap, "hchp", hst("HEURES PLEINES", 2));
+      assert(epSwap.prices.hc === 0.16 && epSwap.prices.hp === 0.25 && epUsual.prices.hc === 0.25 && epUsual.prices.hp === 0.16,
+        `audit energyPricesFromPrefs: Energy-dashboard prices follow the order the meter gives (${JSON.stringify([epSwap.prices, epUsual.prices])})`);
+      const triFx = JSON.parse(readFileSync(join(fixturesDir, "tri-hchp-synthetic.json"), "utf8"));
+      const T1 = "sensor.linky_tri_current_tier1_summ_delivered";
+      const T2 = "sensor.linky_tri_current_tier2_summ_delivered";
+      const heroOf = async (fx) => collectCards((await generateAll({ ...fx, config: { ...(fx.config ?? {}), own_cards: true } })).viewConfigs.get("apercu")).find((c) => c.type === "custom:zlinky-hero-card");
+      const heroUsual = await heroOf(triFx);
+      const swappedFx = structuredClone(triFx);
+      swappedFx.states["sensor.linky_tri_current_index_tarif"].state = "2"; // "HEURE CREUSE" while index 2 is being filled
+      const heroSwapped = await heroOf(swappedFx);
+      assert(heroUsual.indexes.hc === T1 && heroUsual.indexes.hp === T2, "audit HC/HP order: the usual meter keeps EASF01 = off-peak");
+      assert(heroSwapped.indexes.hc === T2 && heroSwapped.indexes.hp === T1, `audit HC/HP order: a meter filling index 2 off-peak gets its indexes swapped (${JSON.stringify(heroSwapped.indexes)})`);
+      const legacySwapped = await generateAll(swappedFx);
+      const tFr = mod.makeT("fr");
+      const rowNames = collectCards([...legacySwapped.viewConfigs.values()]).filter((c) => c.type === "entities").flatMap((c) => c.entities || []).map((e) => e.name || "");
+      assert(rowNames.some((n) => n.startsWith("EASF01") && n.includes(tFr("tariff.hp"))) && rowNames.some((n) => n.startsWith("EASF02") && n.includes(tFr("tariff.hc"))),
+        "audit HC/HP order: the index table names EASF01 peak and EASF02 off-peak on a swapped meter");
+
+      assert(mod.tempoBlueDays(new Date(2026, 11, 19)) === 300 && mod.tempoBlueDays(new Date(2027, 7, 31)) === 300, "audit tempoBlueDays: an ordinary cycle has 300 blue days");
+      assert(mod.tempoBlueDays(new Date(2027, 8, 1)) === 301 && mod.tempoBlueDays(new Date(2028, 1, 29)) === 301 && mod.tempoBlueDays(new Date(2028, 7, 31)) === 301 &&
+        mod.tempoBlueDays(new Date(2028, 8, 1)) === 300, "audit tempoBlueDays: the cycle that holds a 29 February has 301");
+      assert(mod.tempoBlueDays(new Date(2099, 9, 1)) === 300 && mod.tempoBlueDays() >= 300, "audit tempoBlueDays: 2100 is not a leap year");
+
+      const noPref = structuredClone(triFx);
+      noPref.states["sensor.linky_tri_available_power"].state = "unknown";
+      const gaugeOf = async (fx) => collectCards((await generateAll(fx)).viewConfigs.get("apercu")).find((c) => c.type === "gauge");
+      const gNo = await gaugeOf(noPref);
+      const gMax = await gaugeOf({ ...noPref, config: { ...(noPref.config ?? {}), gauge_max: 12000 } });
+      const gPref = await gaugeOf(triFx);
+      assert(gNo && gNo.max === 9000 && !("severity" in gNo), `audit gauge: no contract and no gauge_max -> a 9000 VA scale without warning colours (${JSON.stringify(gNo)})`);
+      assert(gMax.max === 12000 && gMax.severity.yellow === 7200 && gMax.severity.red === 10200 && gPref.max === 9000 && gPref.severity.red === 7650,
+        "audit gauge: the colours come back with gauge_max or a known contract");
+    }
+
     // ── status register and relays (bit positions: Enedis TIC specification) ──
     const sg = mod.decodeStge("013AC401"); // a real Tempo meter, blue day, peak hours
     assert(sg.contact_open === true && sg.breaker === 0 && !sg.cover_open && !sg.overvoltage && !sg.overpower && !sg.producer && !sg.energy_negative,

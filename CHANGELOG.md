@@ -3,6 +3,18 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.8] — 2026-12-19 — « Cartes maison »
+
+### Corrigé
+
+Fin de l'audit des calculs : cinq points restaient ouverts.
+
+- **Heures creuses / heures pleines : l'ordre des index n'est plus supposé.** Enedis laisse au calendrier du fournisseur le choix de l'index qui compte les heures creuses ; `EASF01` l'est au tarif réglementé, rien ne le garantit ailleurs. Le compteur le dit lui-même (`NTARF` = index en cours de remplissage, `LTARF` = son nom) : quand les deux sont lisibles et contredisent l'ordre habituel, les index sont inversés partout — cartes, coûts, prix repris du tableau Énergie, noms du tableau des index. Sans ces deux informations, l'ordre habituel est conservé.
+- **Changement d'heure.** Les journées sont désormais découpées sur le minuit du fuseau de Home Assistant, y compris les deux jours de l'année qui durent 23 h et 25 h : la comparaison « à la même heure les jours précédents » de la carte Énergie ne se décale plus d'une heure pendant la semaine qui suit, et « aujourd'hui » dans la carte d'accueil est le jour de Home Assistant, plus celui du navigateur (tablette ou téléphone réglé sur un autre fuseau).
+- **Cycle Tempo** : 301 jours Bleus, et non 300, quand le cycle (1er septembre → 31 août) contient un 29 février.
+- **Jauge sans puissance souscrite** (`own_cards: false`) : quand ni `PREF` ni `gauge_max` ne sont connus, 9 000 VA n'est qu'une échelle de dessin. La jauge, le grand chiffre et le graphique n'affichent plus de seuils orange et rouge qui ne correspondaient à aucun contrat.
+- **Coût par jour** (`own_cards: false`) : la mention « Prix inconnu pour … : ces consommations ne sont pas comptées » figurait sous le graphique mensuel, pas sous le graphique journalier.
+
 ## [2.0.0-beta.7] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté
