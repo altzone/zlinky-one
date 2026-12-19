@@ -1069,6 +1069,9 @@ export function detectTariff(hass, map, options = {}) {
   const st = (eid) => (eid && hass.states[eid] ? String(hass.states[eid].state) : "");
   const ngtf = st(map.current_tarif).toUpperCase();
   if (ngtf.includes("TEMPO")) return "tempo";
+  // EJP ("heures normales" / "pointe mobile") has no off-peak hours: calling
+  // its two indexes HC and HP would mislabel and misprice them.
+  if (ngtf.includes("EJP")) return "unknown";
   if (ngtf.includes("SUPER CREUSES")) return "hchp+";
   if (ngtf.includes("PLEINE") && ngtf.includes("CREUSE")) return "hchp";
   if (ngtf.includes("BASE")) return "base";
@@ -1077,6 +1080,7 @@ export function detectTariff(hass, map, options = {}) {
   // singular AND plural spellings ("HEURE CREUSE" / "HEURES CREUSES") are seen in the wild
   if (/HEURES? (CREUSES?|PLEINES?)|^HC\b|^HP\b/.test(ltarf)) return "hchp";
   if (ltarf.trim() === "BASE") return "base";
+  if (/NORMALE|POINTE/.test(ltarf)) return "unknown"; // EJP periods
   const nz = (n) => parseFloat(st(map[`current_tier${n}_summ_delivered`])) > 0;
   // TEMPO is the only common contract using EASF05/06; EASF01-04 alone can be
   // ZEN Flex or SEM WE (research-zlinky-tic §tariff-exclusions) -> "unknown".
@@ -1487,7 +1491,8 @@ export function energyPricesFromPrefs(prefs, map, tariff, states = {}) {
   const priceOf = (f) => {
     if (Number.isFinite(f.number_energy_price) && f.number_energy_price > 0) return f.number_energy_price;
     if (typeof f.entity_energy_price === "string" && states[f.entity_energy_price]) {
-      const v = parseFloat(states[f.entity_energy_price].state);
+      const st = states[f.entity_energy_price];
+      const v = parseFloat(st.state) * priceUnitScale(st.attributes && st.attributes.unit_of_measurement);
       if (Number.isFinite(v) && v > 0) return v;
     }
     return null; // stat_cost-only flows carry no €/kWh
@@ -1601,7 +1606,31 @@ export function gridWanted(options = {}, tariff) {
 }
 
 /* Loaders — I/O injected for tests; never throw; bounded by io.timeoutMs. */
-const pickNewest = (a, b) => (!a ? b : !b ? a : (String(b.json.applicable_from) > String(a.json.applicable_from) ? b : a));
+/** Newest grid, but one that is not in force yet (dated after `today`,
+ *  YYYY-MM-DD) never beats one that is. */
+const pickNewest = (a, b, today) => {
+  if (!a) return b;
+  if (!b) return a;
+  const fa = String(a.json.applicable_from);
+  const fb = String(b.json.applicable_from);
+  const futA = !!today && fa > today;
+  const futB = !!today && fb > today;
+  if (futA !== futB) return futA ? b : a;
+  return fb > fa ? b : a;
+};
+
+/** Factor that brings a price entity to currency per kWh, from its unit:
+ *  "c€/kWh" or "ct/kWh" ÷ 100, "€/MWh" ÷ 1000, "€/Wh" × 1000. 1 when the
+ *  unit is absent or already per kWh. */
+export function priceUnitScale(unit) {
+  const u = typeof unit === "string" ? unit.trim() : "";
+  if (!u.includes("/")) return 1;
+  const [money, energy] = u.split("/").map((x) => x.trim());
+  const cents = /^(c|ct|cts|cent|cents|¢|c€|ct€|centimes?)$/i.test(money) || /^c(€|eur)/i.test(money) ? 0.01 : 1;
+  const e = energy.toLowerCase();
+  const per = e === "mwh" ? 0.001 : e === "wh" ? 1000 : 1;
+  return cents * per;
+}
 const tariffUrlOf = (options) =>
   (typeof options.tariff_url === "string" && TARIFF_URL_RE.test(options.tariff_url) ? options.tariff_url : DEFAULT_TARIFF_URL);
 
@@ -1621,7 +1650,7 @@ function writeTariffCache(io, url, json) {
 /** Synchronous best-effort grid: newest of (cache any age, bundled). Null only if both are unusable. */
 function fallbackGrid(io, url) {
   const bundled = validateGrid(io.bundled) ? { json: io.bundled, origin: "bundled", fetched_at: null, stale: false } : null;
-  return pickNewest(readTariffCache(io, url), bundled);
+  return pickNewest(readTariffCache(io, url), bundled, new Date(io.now()).toISOString().slice(0, 10));
 }
 async function fetchGrid(io, url, timeoutMs) {
   const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -1712,10 +1741,28 @@ const SLOT_MS = 30 * 60 * 1000;
  *  slot — so a row inside the last SLOT_SNAP_MS of a slot snaps forward.
  *  Mirrored in COS_PHI_FN so graph and estimator agree. */
 const SLOT_SNAP_MS = 3 * 60 * 1000;
-const slotEndOf = (t) => {
-  const r = t % SLOT_MS;
-  return t - r + (r > SLOT_MS - SLOT_SNAP_MS ? SLOT_MS : 0);
+const slotEndOf = (t, slot = SLOT_MS) => {
+  const r = t % slot;
+  return t - r + (r > slot - SLOT_SNAP_MS ? slot : 0);
 };
+
+/** The step of the meter's load curve, read from the cadence of the CCASN
+ *  changes: 30 min on nearly every meter, but Enedis can set 10, 15 or
+ *  60 min. The recorder stores changes only, so the gaps between rows are
+ *  multiples of the step: the largest step that explains 90 % of them wins.
+ *  30 min when there is too little to tell. */
+export function detectSlotMs(ccasnRows) {
+  const ts = historyRows(ccasnRows).filter((r) => r.v !== null).map((r) => r.t);
+  const gaps = [];
+  for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > 5 * 60e3) gaps.push(ts[i] - ts[i - 1]);
+  if (gaps.length < 8) return SLOT_MS;
+  for (const min of [60, 30, 15, 10]) {
+    const step = min * 60e3;
+    const fit = gaps.filter((g) => Math.abs(g - Math.round(g / step) * step) <= 90e3 && Math.round(g / step) >= 1).length;
+    if (fit >= 0.9 * gaps.length) return step;
+  }
+  return SLOT_MS;
+}
 
 /** Normalize history rows — WS compressed `{s, lu, lc?}` (epoch seconds; `lc`
  *  only when last_changed ≠ last_updated) or REST `{state, last_changed,
@@ -1851,6 +1898,7 @@ export function computeNonActiveFromHistory(sinstsRows, ccasnRows) {
   // moments when the VA sensor was unavailable: a slot holding one has no
   // trustworthy mean (the step function would hold a stale value across it)
   const holes = historyRows(sinstsRows).filter((r) => r.v === null).map((r) => r.t);
+  const slotMs = detectSlotMs(ccasnRows);
   const bySlot = new Map();
   let prev = null;
   let afterHole = false;
@@ -1865,9 +1913,9 @@ export function computeNonActiveFromHistory(sinstsRows, ccasnRows) {
     const changed = r.v !== prev;
     prev = r.v;
     if (stale || !changed || !(r.v > 0)) continue;
-    const end = slotEndOf(r.t);
-    if (holes.some((h) => h > end - SLOT_MS && h < end)) continue;
-    const sMean = timeWeightedMean(xs, ys, end - SLOT_MS, end);
+    const end = slotEndOf(r.t, slotMs);
+    if (holes.some((h) => h > end - slotMs && h < end)) continue;
+    const sMean = timeWeightedMean(xs, ys, end - slotMs, end);
     if (sMean === null || !(sMean > 0)) continue;
     const clipped = sMean < r.v;
     bySlot.set(end, {
@@ -1892,6 +1940,7 @@ export function computeNonActiveFromHistory(sinstsRows, ccasnRows) {
     n: valid ? round1(nMed) : 0,
     valid,
     ...(curve ? { curve } : {}),
+    ...(slotMs !== SLOT_MS ? { slot_min: slotMs / 60e3 } : {}),
     slots,
     last: slots.length ? slots[slots.length - 1] : null,
     cos_median: cs.length ? round2(percentile(cs, 0.5)) : null,
@@ -2323,6 +2372,12 @@ const STGE_FIELD = (n, w) => `(stge // ${2 ** n}) % ${2 ** w}`;
  *  v1.1: skipTempo drops the STGE J/J+1 lines when the RTE Tempo hero already
  *  shows them (the contract/index info line is kept).
  */
+/** A raw state shown to a human: "—" instead of "unavailable" / "unknown"
+ *  when the meter is silent; prefix and suffix live inside the conditional
+ *  (never "n°—" or "— kVA"). */
+const shownJinja = (eid, suffix = "", prefix = "") =>
+  `{% set v = states('${eid}') %}{{ ('${prefix}' ~ v ~ '${suffix}') if v not in ['unavailable', 'unknown', 'none', ''] else '—' }}`;
+
 function tariffBadgeJinja(ctx, skipTempo = false) {
   const { discovery: d, options, t } = ctx;
   const m = d.map;
@@ -2334,8 +2389,8 @@ function tariffBadgeJinja(ctx, skipTempo = false) {
       : null;
   if (!m.current_price && !m.current_tarif && !(d.tariff === "tempo" && tempoEntity)) return null;
   const lines = [];
-  if (m.current_price) lines.push(`## {{ states('${m.current_price}') }}`);
-  else if (m.current_tarif) lines.push(`## {{ states('${m.current_tarif}') }}`);
+  if (m.current_price) lines.push(`## ${shownJinja(m.current_price)}`);
+  else if (m.current_tarif) lines.push(`## ${shownJinja(m.current_tarif)}`);
   if (!skipTempo && d.tariff === "tempo" && (m.status_register || tempoEntity)) {
     const parts = [];
     if (m.status_register) {
@@ -2354,9 +2409,9 @@ function tariffBadgeJinja(ctx, skipTempo = false) {
     if (parts.length) lines.push(parts.join(" — "));
   }
   const info = [];
-  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} : n°{{ states('${m.current_index_tarif}') }}`);
+  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} : ${shownJinja(m.current_index_tarif, "", "n°")}`);
   if (m.current_tarif) {
-    let c = `${t("tariff.contract")} : {{ states('${m.current_tarif}') }}`;
+    let c = `${t("tariff.contract")} : ${shownJinja(m.current_tarif)}`;
     // is_number guard: PREF 'unavailable' (meter offline) must not render
     // "(unavailable kVA)" verbatim — drop the suffix instead.
     if (m.available_power) {
@@ -2510,7 +2565,7 @@ function mushroomContractCard(ctx) {
   if (!eid) return null;
   const info = [];
   if (m.current_tarif) {
-    let c = `${t("tariff.contract")} : {{ states('${m.current_tarif}') }}`;
+    let c = `${t("tariff.contract")} : ${shownJinja(m.current_tarif)}`;
     // is_number guard: PREF 'unavailable' (meter offline) must not render
     // "(unavailable kVA)" verbatim — drop the suffix instead.
     if (m.available_power) {
@@ -2518,7 +2573,7 @@ function mushroomContractCard(ctx) {
     }
     info.push(c);
   }
-  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} n°{{ states('${m.current_index_tarif}') }}`);
+  if (m.current_index_tarif) info.push(`${t("tariff.current_index")} ${shownJinja(m.current_index_tarif, "", "n°")}`);
   let iconColor = "blue";
   if (d.tariff === "tempo") iconColor = tempoColorJinjaFromLtarf(eid);
   else if (d.tariff === "hchp" || d.tariff === "hchp+") {
@@ -2527,7 +2582,7 @@ function mushroomContractCard(ctx) {
   return {
     type: "custom:mushroom-template-card",
     entity: eid,
-    primary: `{{ states('${eid}') }}`,
+    primary: shownJinja(eid),
     secondary: info.join(" — "),
     icon: "mdi:transmission-tower",
     icon_color: iconColor,
@@ -2561,7 +2616,7 @@ function identityCards(ctx) {
           type: "custom:mushroom-template-card",
           entity: m[f.prop],
           primary: f.label,
-          secondary: `{{ states('${m[f.prop]}') }}${f.unit ?? ""}\n${f.expl}`,
+          secondary: `${shownJinja(m[f.prop], f.unit ?? "")}\n${f.expl}`,
           multiline_secondary: true,
           icon: f.icon,
           icon_color: f.color,
@@ -2572,7 +2627,7 @@ function identityCards(ctx) {
   }
   const lines = [];
   for (const f of fields) {
-    lines.push(`**${f.label}** : {{ states('${m[f.prop]}') }}${f.unit ?? ""}  `);
+    lines.push(`**${f.label}** : ${shownJinja(m[f.prop], f.unit ?? "")}  `);
     lines.push(`*${f.expl}*`, "");
   }
   return { type: "markdown", title: `🪪 ${t("group.identity_card")}`, content: lines.join("\n") };
@@ -2914,7 +2969,7 @@ function recordsPedagogicCard(ctx) {
   const rec = (eid, label) =>
     `**${label}** : ${wattsVaLabelJinja(eid, n)}` +
     (m.available_power
-      ? `{% if pref > 0 %} — {{ (100 * states('${eid}') | float(0) / pref) | round }} % ${t("records.of_pref")}{% endif %}`
+      ? `{% if pref > 0 and is_number(states('${eid}')) %} — {{ (100 * states('${eid}') | float(0) / pref) | round }} % ${t("records.of_pref")}{% endif %}`
       : "");
   if (m.active_power_max) lines.push(rec(m.active_power_max, `SMAXSN — ${t("row.pmax_day")}`), "");
   if (m.drawn_v_a_max_n1) lines.push(rec(m.drawn_v_a_max_n1, `SMAXSN-1 — ${t("row.pmax_yesterday")}`), "");
@@ -3261,13 +3316,14 @@ function bigNumberPowerCard(ctx) {
   // on the VA entity (that is what the breaker sees).
   const secondary = pref
     ? `{% set p = states('${power}') | float(0) %}{% set pct = (100 * p / ${pref}) | round %}` +
+      `{% if not is_number(states('${power}')) %}${JINJA_DASH}{% else %}` +
       `{{ p | int }} VA · ` +
       `{% if p <= ${pref} %}` +
       t("power.share", { pct: "{{ pct }}", kva: pref / 1000, margin: `{{ (${pref} - p) | int }}` }) +
       `{% else %}` +
       t("power.over", { pct: "{{ pct }}", over: `{{ (p - ${pref}) | int }}` }) +
-      `{% endif %}`
-    : `{{ states('${power}') | int(0) }} VA · ${t("power.no_pref")}`;
+      `{% endif %}{% endif %}`
+    : `{% set v = states('${power}') %}{{ ((v | int) ~ ' VA · ${t("power.no_pref")}') if is_number(v) else '${JINJA_DASH}' }}`;
   const colorJinja =
     `{% set p = states('${power}') | float(0) %}` +
     `{{ 'red' if p >= ${th.crit} else 'amber' if p >= ${th.warn} else 'green' }}`;
@@ -3577,7 +3633,8 @@ function powerFactorGraphCard(ctx) {
       line: { width: 2, shape: "linear", color: PHASE_COLORS[2] },
       marker: { size: 5 },
       hovertemplate: "%{y:.2f}<extra>%{fullData.name}</extra>",
-      filters: [{ fn: COS_PHI_FN }],
+      // same load-curve step as the estimator (30 min unless the meter says otherwise)
+      filters: [{ fn: (d.nonActive && d.nonActive.slot_min) ? COS_PHI_FN.replace("const S = 1.8e6;", `const S = ${d.nonActive.slot_min * 60e3};`) : COS_PHI_FN }],
     },
   ];
   if (n > 0) {
@@ -3877,16 +3934,16 @@ function overviewRecordsRow(ctx) {
       entity: eid,
       primary: wattsLabelJinja(eid, n),
       secondary: prefVA
-        ? `{% set pct = (100 * states('${eid}') | float(0) / ${prefVA}) | round %}` +
-          `${label} — {{ states('${eid}') | int(0) }} VA · {{ pct }} % ${t("records.of_sub", { kva })}`
-        : `${label} — {{ states('${eid}') | int(0) }} VA`,
+        ? `{% set v = states('${eid}') %}{% set pct = (100 * (v | float(0)) / ${prefVA}) | round %}` +
+          `${label} — {% if is_number(v) %}{{ v | int }} VA · {{ pct }} % ${t("records.of_sub", { kva })}{% else %}${JINJA_DASH}{% endif %}`
+        : `{% set v = states('${eid}') %}${label} — {% if is_number(v) %}{{ v | int }} VA{% else %}${JINJA_DASH}{% endif %}`,
       // the hero-record sentence (~45 chars) sits in a half-width card: a
       // single-line secondary would ellipsis-truncate it on phone widths
       multiline_secondary: true,
       icon,
       icon_color: prefVA
-        ? `{% set pct = 100 * states('${eid}') | float(0) / ${prefVA} %}` +
-          `{{ 'green' if pct < 50 else 'orange' if pct < 80 else 'red' }}`
+        ? `{% set v = states('${eid}') %}{% set pct = 100 * (v | float(0)) / ${prefVA} %}` +
+          `{{ 'grey' if not is_number(v) else 'green' if pct < 50 else 'orange' if pct < 80 else 'red' }}`
         : "amber",
       tap_action: { action: "more-info" },
       grid_options: { columns: 6 },

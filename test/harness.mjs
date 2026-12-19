@@ -472,7 +472,8 @@ const EXPECTATIONS = {
     assert(trophies.length === 2, `mono-tempo-real: expected exactly 2 trophy cards, got ${trophies.length}`);
     const peakToday = trophies.find((c) => c.icon === "mdi:trophy");
     assert(peakToday && peakToday.entity === `${P}smaxsn` &&
-      peakToday.secondary.includes(`states('${P}smaxsn') | float(0) / 6000`) &&
+      peakToday.secondary.includes(`{% set v = states('${P}smaxsn') %}`) && peakToday.secondary.includes("(v | float(0)) / 6000") &&
+      peakToday.secondary.includes("{% if is_number(v) %}") && peakToday.icon_color.includes("'grey' if not is_number(v)") &&
       peakToday.secondary.includes("| round") &&
       /Pic du jour/.test(peakToday.secondary) && peakToday.secondary.includes("6 kVA"),
       "mono-tempo-real: today's peak card must compute % against the 6000 VA literal");
@@ -1398,7 +1399,7 @@ for (const name of order) {
       "prefva-null: pulse must not be emitted when prefVA is unknown");
     const trophiesNull = ovNull.filter((c) => /^mdi:trophy/.test(c.icon ?? ""));
     assert(trophiesNull.length === 2 &&
-      trophiesNull.every((c) => !c.secondary.includes("%") && !c.secondary.includes("{%")) &&
+      trophiesNull.every((c) => !c.secondary.includes(" % ") && !c.secondary.includes("pct") && c.secondary.includes("{% if is_number(v) %}")) &&
       trophiesNull.every((c) => c.icon_color === "amber"),
       "prefva-null: records secondary must be label-only with amber icons");
 
@@ -2552,12 +2553,18 @@ for (const name of order) {
     st3.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 25 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: GRID }));
     pr = await load({}, { fetch: f, storage: st3 });
     assert(f.calls.length === 1 && pr.grid_meta.origin === "fetch", "v14b #5: cache older than 24 h -> refetch");
-    const newer = { ...GRID, applicable_from: "2099-02-01" };
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const newer = { ...GRID, applicable_from: todayIso };
     const st4 = makeStorage("memory");
     st4.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 48 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: newer }));
     pr = await load({}, { fetch: makeFetch("throw"), storage: st4 });
-    assert(pr.source === "grid" && pr.grid_meta.origin === "cache" && pr.grid_meta.stale === true && pr.grid_meta.applicable_from === "2099-02-01",
+    assert(pr.source === "grid" && pr.grid_meta.origin === "cache" && pr.grid_meta.stale === true && pr.grid_meta.applicable_from === todayIso,
       "v14b #5: stale cache newer than the bundled copy wins on fetch failure");
+    // v2.0 (audit D12): a grid dated in the future is not in force yet
+    const stFut = makeStorage("memory");
+    stFut.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 48 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: { ...GRID, applicable_from: "2099-02-01" } }));
+    pr = await load({}, { fetch: makeFetch("throw"), storage: stFut });
+    assert(pr.grid_meta.applicable_from !== "2099-02-01", "v20: a cached grid dated in the future does not beat the one in force");
     const older = { ...GRID, applicable_from: "2020-01-01" };
     const st5 = makeStorage("memory");
     st5.setItem(mod.TARIFF_CACHE_KEY, JSON.stringify({ fetched_at: Date.now() - 48 * 3600e3, url: mod.DEFAULT_TARIFF_URL, json: older }));
@@ -2947,6 +2954,41 @@ for (const name of order) {
     assert(per.today === "rouge" && per.tomorrow === "blanc" && per.key === null, `v20 heroPeriod: colours without the label, but no price key without HC/HP (${JSON.stringify(per)})`);
     per = mod.heroPeriod({ ...tempoCfg, stge: "s.stge" }, stOf({ "s.ltarf": "HP  BLEU", "s.today": "Bleu", "s.tomorrow": "Rouge", "s.stge": "053AC401" }));
     assert(per.tomorrow === "rouge", "v20 heroPeriod: an RTE announcement wins over the register for tomorrow");
+
+    // ── load-curve step read from the cadence of the CCASN changes (audit D1) ──
+    {
+      const rowsEvery = (min, n, skip = () => false) => Array.from({ length: n }, (_, i) => i).filter((i) => !skip(i)).map((i) => ({ s: String(300 + (i % 7) * 10 + i), lu: i * min * 60 + 8 }));
+      assert(mod.detectSlotMs(rowsEvery(30, 60, (i) => i % 5 === 3)) === 30 * 60e3, "v20 detectSlotMs: 30 min, with unchanged half-hours missing");
+      assert(mod.detectSlotMs(rowsEvery(60, 40)) === 60 * 60e3 && mod.detectSlotMs(rowsEvery(15, 80, (i) => i % 9 === 4)) === 15 * 60e3 && mod.detectSlotMs(rowsEvery(10, 80)) === 10 * 60e3,
+        "v20 detectSlotMs: 60, 15 and 10 minute load curves");
+      assert(mod.detectSlotMs(rowsEvery(60, 5)) === 30 * 60e3 && mod.detectSlotMs(null) === 30 * 60e3, "v20 detectSlotMs: too little history keeps 30 min");
+      const hourly = mod.computeNonActiveFromHistory(
+        Array.from({ length: 60 * 48 }, (_, i) => ({ s: String(600 + 200 * Math.sin(i / 90)), lu: i * 60 })),
+        Array.from({ length: 47 }, (_, i) => ({ s: String(Math.round(0.8 * (600 + 200 * Math.sin((i * 60 + 30) / 90)))), lu: (i + 1) * 3600 + 8 })));
+      assert(hourly.slot_min === 60 && hourly.slots.length >= 40 && hourly.slots.every((x) => Math.abs(x.cos - 0.8) < 0.05), `v20 estimator: an hourly load curve is paired with hourly means (${hourly.slot_min}, ${hourly.slots.length})`);
+    }
+
+    // ── audit D6 / D13: EJP is not HC/HP, a price entity is read with its unit ──
+    {
+      const hs = (o) => ({ states: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { state: v }])) });
+      assert(mod.detectTariff(hs({ "s.ngtf": "EJP", "s.t1": "100", "s.t2": "5" }), { current_tarif: "s.ngtf", current_tier1_summ_delivered: "s.t1", current_tier2_summ_delivered: "s.t2" }) === "unknown" &&
+        mod.detectTariff(hs({ "s.l": "HEURE NORMALE", "s.t1": "100", "s.t2": "5" }), { current_price: "s.l", current_tier1_summ_delivered: "s.t1", current_tier2_summ_delivered: "s.t2" }) === "unknown" &&
+        mod.detectTariff(hs({ "s.l": "HEURE CREUSE" }), { current_price: "s.l" }) === "hchp",
+        "v20 detectTariff: an EJP contract is not labelled Heures Creuses / Heures Pleines");
+      const sc = mod.priceUnitScale;
+      assert(sc("EUR/kWh") === 1 && sc("€/kWh") === 1 && sc(undefined) === 1 && sc("") === 1 && sc("c€/kWh") === 0.01 && sc("ct/kWh") === 0.01 && sc("cEUR/kWh") === 0.01 &&
+        sc("€/MWh") === 0.001 && sc("EUR/Wh") === 1000, "v20 priceUnitScale: cents, MWh and Wh are brought back to currency per kWh");
+    }
+
+    // ── a silent meter shows "—", never "unavailable", "0 VA" or "0 %" (audit E7) ──
+    {
+      const realS = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
+      const genS = await generateAll({ ...realS, config: { ...(realS.config ?? {}), own_cards: true } });
+      const txt = JSON.stringify([...genS.viewConfigs.values()]);
+      assert(!/[^(]\{\{ states\('sensor\.[a-z0-9_]+'\) \}\}( kVA| kWh)/.test(txt) && !txt.includes("n°{{ states("),
+        "v20 silent meter: no raw state printed with a unit or after n°");
+      assert(txt.includes("if v not in ['unavailable', 'unknown', 'none', ''] else '—'"), "v20 silent meter: raw states go through the dash guard");
+    }
 
     // ── the strategy emits its own cards by default ──
     const real = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
