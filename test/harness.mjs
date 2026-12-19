@@ -3016,6 +3016,21 @@ for (const name of order) {
         "v20 tempoAdvice: a red day announced or running in peak hours");
     }
 
+    // ── the grid names who published it ──
+    {
+      assert(mod.gridPublisher({ publisher: "CRE" }) === "CRE" && mod.gridPublisher({ publisher: " data.gouv.fr " }) === "data.gouv.fr" && mod.gridPublisher({}) === null &&
+        mod.gridPublisher({ publisher: "CRE](http://x) [" }) === null && mod.gridPublisher({ publisher: "{{ 1 }}" }) === null && mod.gridPublisher({ publisher: 7 }) === null && mod.gridPublisher(null) === null,
+        "v20 gridPublisher: a short plain name, or nothing");
+      const live = mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"];
+      assert(mod.validateGrid(live) && mod.gridPublisher(live) === "CRE" && /^https:\/\/www\.data\.gouv\.fr\//.test(live.source_url), "v20 bundled grid: valid, published by the CRE");
+      const res = (grid) => mod.resolvePrices({ tariff: "tempo", prefKVA: 6, options: { supplier: "edf_trv" }, pricesValid: false }, { grid: { json: grid, origin: "fetch" } });
+      const cre = res(live);
+      assert(cre.source === "grid" && cre.grid_meta.publisher === "CRE" && cre.prices.subscription_monthly > 0 && cre.prices.tempo.hp_rouge > cre.prices.tempo.hp_bleu,
+        `v20 resolvePrices: the CRE grid prices a Tempo 6 kVA contract (${JSON.stringify(cre.grid_meta)})`);
+      const b18 = mod.resolvePrices({ tariff: "base", prefKVA: 18, options: { supplier: "edf_trv" }, pricesValid: false }, { grid: { json: live, origin: "fetch" } });
+      assert(b18.prices === null && b18.reason === "grid_no_prices", `v20 resolvePrices: Base 18 kVA is not in the CRE data, so no price is guessed (${b18.reason})`);
+    }
+
     // ── a silent meter shows "—", never "unavailable", "0 VA" or "0 %" (audit E7) ──
     {
       const realS = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
@@ -3073,7 +3088,10 @@ for (const name of order) {
       const pc = powCards.find((c) => c.type === "custom:zlinky-power-card");
       assert(pc && pc.power === hero.power && pc.load === `${P}ccasn` && pc.peak_today === `${P}smaxsn` && pc.peak_prev === `${P}smaxsn_1` && pc.pref_va === hero.pref_va && gen.hass.states[pc.voltage] && gen.hass.states[pc.current],
         `v20 power view: power card on SINSTS, CCASN, both peaks, voltage and current (${JSON.stringify(pc)})`);
-      assert(powSecs[0].cards.includes(pc) && powSecs[0].cards[powSecs[0].cards.indexOf(pc) + 1].type === "markdown", "v20 power view: the power card opens 'En direct', with its caption");
+      assert(powSecs[0].column_span === 3 && powSecs[0].cards[0] === pc && powSecs[0].cards[1].type === "markdown" && powSecs[0].cards.length === 2,
+        "v20 power view: the power card opens the view on the full width, with its caption");
+      assert(powSecs[1].column_span === 3 && powSecs[1].cards[0].type === "custom:zlinky-insights-card" && powSecs[2].cards[0].type === "heading",
+        "v20 power view: then the insights, then the headed sections");
       assert(!powCards.some((c) => c.name === "Conso live (6 h)"), "v20 power view (single-phase): the 6 h Conso live graph gives way to the power card");
       assert(powSecs.some((sec) => sec.column_span === 3 && sec.cards.length === 1 && sec.cards[0].type === "custom:zlinky-insights-card"), "v20 power view: the insights card on the full width");
       const triCards = collectCards(genTri.viewConfigs.get("puissance"));

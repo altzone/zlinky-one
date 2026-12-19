@@ -1,8 +1,9 @@
 name: Update tariffs
 
-# Keeps tariffs/fr-edf-tarif-bleu.json in sync with the public EDF « Tarif Bleu »
-# price grid (PDF). The dashboard reads this file at runtime straight from the
-# repository, so a tariff change reaches every installation without a release.
+# Keeps tariffs/fr-edf-tarif-bleu.json in sync with the regulated « Tarif Bleu »
+# grid published as open data by the energy regulator (CRE) on data.gouv.fr.
+# (EDF's own PDF cannot be used here: its site answers HTTP 403 to GitHub.)
+# The dashboard reads this file at runtime straight from the repository, so a tariff change reaches every installation without a release.
 # The extractor is strict (see scripts/update_tariffs.py): any parsing doubt
 # fails the job and nothing is committed; the reason shows as an annotation
 # on the run. A push that touches the extractor or this file runs it in
@@ -29,7 +30,7 @@ concurrency:
 
 jobs:
   update:
-    name: Fetch + extract EDF Tarif Bleu grid
+    name: Fetch + extract the Tarif Bleu grid
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -39,14 +40,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install pdfminer.six
-        run: python3 -m pip install --quiet "pdfminer.six>=20231228"
 
       - name: Extract grid
         run: python3 scripts/update_tariffs.py ${{ github.event_name == 'push' && '--check' || '' }}

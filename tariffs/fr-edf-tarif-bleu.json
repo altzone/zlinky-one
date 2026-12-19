@@ -5,7 +5,8 @@
   "regulated": true,
   "currency": "EUR",
   "taxes_included": true,
-  "source_url": "https://particulier.edf.fr/content/dam/2-Actifs/Documents/Offres/Grille_prix_Tarif_Bleu.pdf",
+  "publisher": "CRE",
+  "source_url": "https://www.data.gouv.fr/datasets/historique-des-tarifs-reglementes-de-vente-delectricite-pour-les-consommateurs-residentiels",
   "applicable_from": "2026-08-01",
   "options": {
     "BASE": {
@@ -17,55 +18,31 @@
       },
       "by_kva": {
         "3": {
-          "subscription_eur_month": 12.13,
+          "subscription_eur_month": 12.15,
           "kwh_eur": {
             "BASE": 0.2001
           }
         },
         "6": {
-          "subscription_eur_month": 15.86,
+          "subscription_eur_month": 15.9,
           "kwh_eur": {
             "BASE": 0.2001
           }
         },
         "9": {
-          "subscription_eur_month": 19.88,
+          "subscription_eur_month": 19.99,
           "kwh_eur": {
             "BASE": 0.1985
           }
         },
         "12": {
-          "subscription_eur_month": 23.76,
+          "subscription_eur_month": 23.91,
           "kwh_eur": {
             "BASE": 0.1985
           }
         },
         "15": {
-          "subscription_eur_month": 27.4,
-          "kwh_eur": {
-            "BASE": 0.1985
-          }
-        },
-        "18": {
-          "subscription_eur_month": 31.14,
-          "kwh_eur": {
-            "BASE": 0.1985
-          }
-        },
-        "24": {
-          "subscription_eur_month": 39.14,
-          "kwh_eur": {
-            "BASE": 0.1985
-          }
-        },
-        "30": {
-          "subscription_eur_month": 46.47,
-          "kwh_eur": {
-            "BASE": 0.1985
-          }
-        },
-        "36": {
-          "subscription_eur_month": 53.88,
+          "subscription_eur_month": 27.55,
           "kwh_eur": {
             "BASE": 0.1985
           }
@@ -82,63 +59,63 @@
       },
       "by_kva": {
         "3": {
-          "subscription_eur_month": 12.13,
+          "subscription_eur_month": 12.15,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "6": {
-          "subscription_eur_month": 15.86,
+          "subscription_eur_month": 15.9,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "9": {
-          "subscription_eur_month": 19.88,
+          "subscription_eur_month": 19.99,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "12": {
-          "subscription_eur_month": 23.76,
+          "subscription_eur_month": 23.9,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "15": {
-          "subscription_eur_month": 27.4,
+          "subscription_eur_month": 27.55,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "18": {
-          "subscription_eur_month": 31.14,
+          "subscription_eur_month": 31.32,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "24": {
-          "subscription_eur_month": 39.14,
+          "subscription_eur_month": 39.43,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "30": {
-          "subscription_eur_month": 46.47,
+          "subscription_eur_month": 46.79,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
           }
         },
         "36": {
-          "subscription_eur_month": 53.88,
+          "subscription_eur_month": 54.22,
           "kwh_eur": {
             "HP": 0.2142,
             "HC": 0.1589
@@ -160,7 +137,7 @@
       },
       "by_kva": {
         "6": {
-          "subscription_eur_month": 15.8,
+          "subscription_eur_month": 15.83,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -171,7 +148,7 @@
           }
         },
         "9": {
-          "subscription_eur_month": 19.7,
+          "subscription_eur_month": 19.78,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -182,7 +159,7 @@
           }
         },
         "12": {
-          "subscription_eur_month": 23.5,
+          "subscription_eur_month": 23.6,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -193,7 +170,7 @@
           }
         },
         "15": {
-          "subscription_eur_month": 27.01,
+          "subscription_eur_month": 27.11,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -204,7 +181,7 @@
           }
         },
         "18": {
-          "subscription_eur_month": 30.69,
+          "subscription_eur_month": 30.79,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -215,7 +192,7 @@
           }
         },
         "24": {
-          "subscription_eur_month": 38.21,
+          "subscription_eur_month": 38.37,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -226,7 +203,7 @@
           }
         },
         "30": {
-          "subscription_eur_month": 45.82,
+          "subscription_eur_month": 46.04,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -237,7 +214,7 @@
           }
         },
         "36": {
-          "subscription_eur_month": 53.76,
+          "subscription_eur_month": 54.09,
           "kwh_eur": {
             "HC_BLEU": 0.1356,
             "HP_BLEU": 0.1654,
@@ -250,5 +227,5 @@
       }
     }
   },
-  "extracted_at": "2026-09-02T07:59:55Z"
+  "extracted_at": "2026-12-19T18:09:15Z"
 }

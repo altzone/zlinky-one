@@ -3,16 +3,15 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.0.0-beta.3] — 2026-12-19 — « Cartes maison »
 
 ### Modifié
 
-- **Extraction de la grille EDF** — `scripts/update_tariffs.py` lit la position de chaque mot du PDF (`pdfminer.six`, Python pur) au lieu d'un rendu texte dont l'alignement variait d'un outil à l'autre. En cas d'échec, la raison apparaît en annotation sur l'exécution GitHub, et toute modification de l'extracteur le relance en mode vérification.
+- **Grille tarifaire : source CRE** — la mise à jour hebdomadaire lit désormais les données ouvertes de la Commission de régulation de l'énergie (data.gouv.fr) au lieu du PDF d'EDF, dont le site refuse les téléchargements depuis les serveurs de GitHub (HTTP 403 : l'action n'avait jamais abouti). Les prix du kWh sont identiques. L'abonnement est la part fixe annuelle divisée par 12 : il s'écarte de quelques centimes par mois (moins de 1 %) de la grille commerciale EDF. L'option Base n'est publiée que jusqu'à 15 kVA : au-delà, plus de prix automatique (renseignez `prices`). Une nouvelle grille paraît quelques semaines après son entrée en vigueur. Les cartes citent la source (« CRE ») avec un lien vers le jeu de données.
+- **Vue Puissance** — la carte « Ma puissance » et « À retenir » occupent toute la largeur en tête de vue (la carte laissait la moitié de l'écran vide).
+- Carte « État du compteur » : libellé du relais 1 raccourci (« physique »), il était tronqué sur les tuiles étroites.
+- En cas d'échec de la mise à jour tarifaire, la raison apparaît en annotation sur l'exécution GitHub ; toute modification du script le relance en mode vérification.
 - Les deux actions planifiées, désactivées par GitHub pour inactivité, repartent sous de nouveaux noms (`tariffs.yml`, `checks.yml`) ; les vérifications tournent aussi sur les branches `v*`.
-
-### Problème connu
-
-- **Mise à jour hebdomadaire de la grille depuis GitHub** — elle n'a jamais abouti : le site d'EDF refuse le téléchargement du PDF aux serveurs de GitHub (HTTP 403). Le script fonctionne depuis une connexion domestique. La source automatique reste à choisir.
 
 ## [2.0.0-beta.2] — 2026-12-19 — « Cartes maison »
 
