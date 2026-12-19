@@ -52,7 +52,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="exit 1 when out of sync instead of writing")
     args = ap.parse_args()
-    src = DIST.read_text(encoding="utf-8")
+    raw = DIST.read_bytes().decode("utf-8")
+    eol = "\r\n" if "\r\n" in raw else "\n"  # keep the file's own line ends (a Windows checkout may hold CRLF)
+    src = raw.replace("\r\n", "\n")
     if src.count(START) != 1 or src.count(END) != 1:
         print("markers missing or duplicated", file=sys.stderr)
         return 2
@@ -67,7 +69,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    DIST.write_text(new, encoding="utf-8")
+    DIST.write_bytes(new.replace("\n", eol).encode("utf-8"))
     print("updated BUNDLED_TARIFFS")
     return 0
 

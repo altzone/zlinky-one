@@ -3063,6 +3063,13 @@ for (const name of order) {
     assert(mc && mc.stge === `${P}status_register` && mc.relais === `${P}relais` && mc.period === `${P}current_price` && gen.hass.states[mc.stge] && gen.hass.states[mc.relais],
       `v20 details view: meter card on the status register and the relays (${JSON.stringify(mc)})`);
     assert(hero.stge === `${P}status_register`, "v20 hero config: a Tempo meter also hands its status register to the hero");
+    assert((mc.tempo_tomorrow ?? null) === ((hero.tempo && hero.tempo.tomorrow) ?? null), `v20 meter card: the same RTE "tomorrow" entity as the hero, when there is one (${mc.tempo_tomorrow})`);
+    {
+      const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      assert(eq(mod.meterTomorrow("blanc", "Rouge"), { color: "blanc", source: "meter" }) && eq(mod.meterTomorrow(null, " Bleu "), { color: "bleu", source: "rte" }) &&
+        eq(mod.meterTomorrow(null, "unknown"), { color: null, source: null }) && eq(mod.meterTomorrow(undefined, null), { color: null, source: null }) && eq(mod.meterTomorrow(null, 3), { color: null, source: null }),
+        "v20 meterTomorrow: the meter first, RTE while the meter has nothing, else nothing");
+    }
     const ic = ov.find((c) => c.type === "custom:zlinky-insights-card");
     assert(ic && ic.load === `${P}ccasn` && ic.peak_prev === `${P}smaxsn_1` && ic.peak_today === `${P}smaxsn` && ic.pref_va === hero.pref_va && ic.tariff === "tempo" && ic.voltage && gen.hass.states[ic.voltage],
       `v20 overview: insights card on the load curve, the peaks and the voltage (${JSON.stringify(ic)})`);

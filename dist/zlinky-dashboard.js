@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.3";
+export const VERSION = "2.0.0-beta.4";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -5168,6 +5168,7 @@ export const HERO_I18N = {
     m_tempo_tomorrow: "Tempo demain",
     m_tempo_from_6h: "Tempo dès 6 h",
     m_not_announced: "pas encore annoncé",
+    m_from_rte: "annoncé par RTE",
     m_tic: "Télé-information",
     m_tic_standard: "Mode standard",
     m_tic_historic: "Mode historique",
@@ -5315,6 +5316,7 @@ export const HERO_I18N = {
     m_tempo_tomorrow: "Tempo tomorrow",
     m_tempo_from_6h: "Tempo from 6 am",
     m_not_announced: "not announced yet",
+    m_from_rte: "announced by RTE",
     m_tic: "Customer tele-information",
     m_tic_standard: "Standard mode",
     m_tic_historic: "Historic mode",
@@ -5834,6 +5836,17 @@ export function stgeAlerts(d) {
 }
 
 /** Strategy side: the meter card config, or null without a status register. */
+/** Tomorrow's Tempo colour for the meter card: what the meter itself holds
+ *  (status register) or, while it has not received it yet, what an RTE Tempo
+ *  integration announces. -> { color: "bleu"|"blanc"|"rouge"|null, source:
+ *  "meter"|"rte"|null }. The meter usually learns it later than RTE publishes. */
+export function meterTomorrow(stgeColor, rteState) {
+  const known = ["bleu", "blanc", "rouge"];
+  if (known.includes(stgeColor)) return { color: stgeColor, source: "meter" };
+  const rte = typeof rteState === "string" ? rteState.trim().toLowerCase() : "";
+  return known.includes(rte) ? { color: rte, source: "rte" } : { color: null, source: null };
+}
+
 export function meterCardConfig(ctx) {
   const d = ctx.discovery;
   const m = (d && d.map) || {};
@@ -5842,6 +5855,8 @@ export function meterCardConfig(ctx) {
   if (m.status_register) card.stge = m.status_register;
   if (m.relais) card.relais = m.relais;
   if (m.current_price) card.period = m.current_price;
+  const rte = d.rte && d.rte.present ? d.rte.entities : null;
+  if (rte && rte.prochaine && d.tariff === "tempo") card.tempo_tomorrow = rte.prochaine;
   return card;
 }
 
@@ -7200,7 +7215,8 @@ ha-card { background-image: none; }
       const rawRelais = this._state(cfg.relais);
       const period = this._state(cfg.period);
       const dark = !!(hass.themes && hass.themes.darkMode);
-      const sig = JSON.stringify([rawStge, rawRelais, period, dark, new Date().getHours() < 6]);
+      const rteTomorrow = this._state(cfg.tempo_tomorrow);
+      const sig = JSON.stringify([rawStge, rawRelais, period, dark, new Date().getHours() < 6, rteTomorrow]);
       if (sig === this._sig) return;
       this._sig = sig;
       this.toggleAttribute("dark", dark);
@@ -7256,7 +7272,11 @@ ha-card { background-image: none; }
         fact(t("m_distributor"), t("m_index", { n: d.distributor_index }));
         if (cfg.tariff === "tempo" || d.tempo_today || d.tempo_tomorrow) {
           fact(t("m_tempo_today"), d.tempo_today ? t(d.tempo_today) : t("m_not_announced"), d.tempo_today);
-          fact(t(new Date().getHours() < 6 ? "m_tempo_from_6h" : "m_tempo_tomorrow"), d.tempo_tomorrow ? t(d.tempo_tomorrow) : t("m_not_announced"), d.tempo_tomorrow);
+          // the meter learns tomorrow's colour later than RTE publishes it:
+          // meanwhile the card shows RTE's announcement, and says so
+          const tom = meterTomorrow(d.tempo_tomorrow, rteTomorrow);
+          fact(t(new Date().getHours() < 6 ? "m_tempo_from_6h" : "m_tempo_tomorrow"),
+            tom.color ? `${t(tom.color)}${tom.source === "rte" ? ` · ${t("m_from_rte")}` : ""}` : t("m_not_announced"), tom.color);
         }
         fact(t("m_tic"), t(d.tic_standard ? "m_tic_standard" : "m_tic_historic"));
         fact(t("m_clock"), t(d.clock_degraded ? "m_clock_bad" : "m_clock_ok"));

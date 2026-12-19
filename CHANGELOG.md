@@ -3,6 +3,13 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.4] — 2026-12-19 — « Cartes maison »
+
+### Corrigé
+
+- Carte « État du compteur » : « Tempo demain » affichait « pas encore annoncé » alors que la vue d'ensemble donnait déjà la couleur. Le compteur la reçoit plus tard que RTE ne la publie : tant qu'il ne l'a pas, la carte reprend l'annonce RTE et le dit (« Bleu · annoncé par RTE »).
+- `scripts/sync_bundled_tariffs.py` conserve les fins de ligne du fichier (il le réécrivait en CRLF sous Windows).
+
 ## [2.0.0-beta.3] — 2026-12-19 — « Cartes maison »
 
 ### Modifié

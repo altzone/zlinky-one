@@ -1,6 +1,6 @@
 {
   "name": "zlinky-one",
-  "version": "2.0.0-beta.3",
+  "version": "2.0.0-beta.4",
   "description": "ZLinky One — auto-generated Lovelace dashboard strategy for the LiXee ZLinky_TIC (zigbee2mqtt, TIC standard)",
   "type": "module",
   "license": "MIT",
