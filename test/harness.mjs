@@ -3301,6 +3301,69 @@ for (const name of order) {
       const pcTri = triCards.find((c) => c.type === "custom:zlinky-power-card");
       assert(pcTri && !pcTri.voltage && !pcTri.current && triCards.some((c) => c.type === "custom:mini-graph-card" && /Conso live/.test(c.name || "")),
         `v20 power view (three-phase): total power card, no single voltage, per-phase Conso live kept (${JSON.stringify(pcTri)})`);
+
+      // ── three-phase: the meter's peaks are per phase (SMAXSN1 is phase 1), the contract is on the total ──
+      {
+        const triSum = "sensor.linky_tri_total_apparent_power";
+        const isInsights = (c) => c.type === "custom:zlinky-insights-card";
+        assert(pcTri.peak_stats === triSum && !pcTri.peak_today && !pcTri.peak_prev,
+          `three-phase power card: peaks of the total from statistics, never the phase-1 peaks (${JSON.stringify(pcTri)})`);
+        const icTri = collectCards(genTri.viewConfigs.get("apercu")).find(isInsights);
+        assert(icTri && icTri.peak_stats === triSum && !icTri.peak_today && !icTri.peak_prev && !icTri.producer &&
+          JSON.stringify(icTri.voltage_phases) === JSON.stringify(["sensor.linky_tri_average_rms_voltage_measure_period_ph_b", "sensor.linky_tri_average_rms_voltage_meas_period_ph_c"]),
+          `three-phase insights: total peak from statistics, the three voltages (${JSON.stringify(icTri)})`);
+        const icMono = collectCards(gen.viewConfigs.get("apercu")).find(isInsights);
+        assert(icMono && icMono.peak_today === `${P}smaxsn` && icMono.peak_prev === `${P}smaxsn_1` && !icMono.peak_stats && !icMono.voltage_phases && !icMono.producer && !hero.injected,
+          `single-phase insights: the meter's own peaks, one voltage, no producer flag (${JSON.stringify(icMono)})`);
+        const H = 3600e3;
+        const D0 = Date.UTC(2026, 11, 17);
+        const dm = mod.dailyMaxFromStats([{ start: D0 + 2 * H, max: 4100 }, { start: D0 + 5 * H, max: 5200 }, { start: D0 + 26 * H, max: 3900 },
+          { start: D0 + 30 * H, max: "unknown" }, { start: D0 + 50 * H, max: 0 }, { start: "x", max: 9000 }, null], "UTC");
+        assert(JSON.stringify(dm) === JSON.stringify([{ start: D0, max: 5200 }, { start: D0 + 24 * H, max: 3900 }]) && mod.dailyMaxFromStats(null, "UTC").length === 0,
+          `dailyMaxFromStats: one maximum per day, oldest first, unreadable rows ignored (${JSON.stringify(dm)})`);
+        const dmParis = mod.dailyMaxFromStats([{ start: D0 + 22 * H, max: 3000 }, { start: D0 + 23 * H, max: 7000 }], "Europe/Paris");
+        assert(dmParis.length === 2 && dmParis[1].start === D0 + 23 * H && dmParis[1].max === 7000, `dailyMaxFromStats: days are cut at the local midnight (${JSON.stringify(dmParis)})`);
+        // 9 kVA three-phase: phase 1 peaks at 4 200 VA, the total at 8 100 VA — only the total tells the contract is tight
+        assert(mod.peakAdvice([4200, 4100, 4000, 4200, 4100, 4000, 4200], 9000, "hchp").verdict === "lower" &&
+          mod.peakAdvice(mod.dailyMaxFromStats([0, 1, 2, 3, 4, 5, 6].map((d) => ({ start: D0 + d * 24 * H, max: 8100 - 100 * d })), "UTC").map((x) => x.max), 9000, "hchp").verdict === "tight",
+          "three-phase: the phase-1 peak would wrongly suggest a smaller contract, the total peak says tight");
+      }
+
+      // ── producer: injection is shown, the standby load is read at night, the comparison says what it leaves out ──
+      {
+        const prodFx = JSON.parse(readFileSync(join(fixturesDir, "tri-hchp-synthetic.json"), "utf8"));
+        for (const [prop, state, unit] of [["injected_v_a", "1200", "VA"], ["current_summ_received", "345.6", "kWh"]]) {
+          prodFx.entity_registry.push({ ...prodFx.entity_registry[0], entity_id: `sensor.linky_tri_${prop}`, unique_id: `0x00158d0001111111_${prop}_zigbee2mqtt`, original_name: prop });
+          prodFx.states[`sensor.linky_tri_${prop}`] = { state, attributes: { unit_of_measurement: unit } };
+        }
+        const genProd = await generateAll({ ...prodFx, config: { ...(prodFx.config ?? {}), own_cards: true } });
+        const all = collectCards([...genProd.viewConfigs.values()]);
+        const of = (tag) => all.find((c) => c.type === `custom:zlinky-${tag}-card`);
+        assert(genProd.dash.views[0].strategy.discovery.isProducer === true && of("hero").injected === "sensor.linky_tri_injected_v_a" && of("insights").producer === true,
+          `producer: the hero card knows the injected power, the insights card reads the standby load at night (${JSON.stringify(of("hero"))})`);
+        assert(!of("compare") || of("compare").producer === true, "producer: the comparison says it only counts what is drawn from the grid");
+        assert(!heroTri.injected && !collectCards([...genTri.viewConfigs.values()]).some((c) => c.producer), "consumer: no producer flag anywhere");
+        // a sunny home: nothing drawn around noon, a little while the panels cover most of the load, 350 W at night
+        const rows = [];
+        const D0 = Date.UTC(2026, 5, 1);
+        for (let d = 0; d < 10; d++) {
+          for (let h = 0; h < 24; h++) {
+            const v = h < 5 ? 350 + ((h + d) % 3) : h < 8 ? 500 : h < 11 || h > 13 && h < 17 ? 30 : h < 17 ? 0 : 900;
+            rows.push({ start: D0 + (d * 24 + h) * 3600e3, mean: d === 4 && h < 5 ? 512 : v });
+          }
+        }
+        const night = mod.standbyLoad(rows, "UTC", { night: true });
+        const naive = mod.standbyLoad(rows, "UTC");
+        assert(night && night.watts >= 350 && night.watts <= 352 && night.days === 9 && naive && naive.watts < 100,
+          `producer standby: read between 00:00 and 05:00 (${JSON.stringify(night)}), where the whole day would say ${JSON.stringify(naive)}; a night frozen at one value is left out`);
+        assert(mod.standbyLoad(rows.filter((r) => (r.start - D0) % 864e5 >= 3 * 3600e3), "UTC", { night: true }) === null, "producer standby: needs four night hours a day");
+        for (const lang of ["fr", "en"]) {
+          for (const k of ["injecting", "i_standby_night", "i_standby_night_detail", "i_fit_total", "i_volt_phases", "c_note_producer"]) {
+            const txt = mod.HERO_I18N[lang][k];
+            assert(typeof txt === "string" && txt.length > 10 && (txt.match(/\{(\w+)\}/g) || []).every((v) => ["{va}", "{w}", "{days}"].includes(v)), `i18n ${lang}: ${k} exists and only uses the variables it is given`);
+          }
+        }
+      }
       assert(!collectCards(old.viewConfigs.get("puissance")).some((c) => c.type === "custom:zlinky-power-card") && collectCards(old.viewConfigs.get("puissance")).some((c) => c.name === "Conso live (6 h)"),
         "v20 power view: own_cards false keeps the v1 view");
       const M = 60e3;

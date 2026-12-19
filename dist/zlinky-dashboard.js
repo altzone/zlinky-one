@@ -5195,6 +5195,7 @@ export const HERO_I18N = {
   fr: {
     title: "Puissance instantanée",
     share: "{pct} % de l'abonnement {kva} kVA",
+    injecting: "Injection en cours : {va} VA vers le réseau",
     no_pref: "abonnement inconnu",
     hc: "Heures Creuses",
     hp: "Heures Pleines",
@@ -5345,6 +5346,11 @@ export const HERO_I18N = {
     i_standby: "Talon de veille : {w} W en permanence",
     i_standby_detail: "Soit environ {kwh} kWh par an. C'est ce que le logement consomme quand rien n'est allumé (niveau plancher de chaque journée, médiane sur {days} jours).",
     i_standby_detail_eur: "Soit environ {kwh} kWh et {eur} € par an. C'est ce que le logement consomme quand rien n'est allumé (niveau plancher de chaque journée, médiane sur {days} jours).",
+    i_standby_night: "Talon de veille : {w} W la nuit",
+    i_standby_night_detail: "Mesuré entre minuit et 5 h, quand rien n'est produit (médiane sur {days} nuits). En journée, votre production en couvre une partie : le coût annuel n'est pas extrapolé.",
+    i_fit_total: "En triphasé, le compteur ne publie qu'un pic par phase : ce pic est celui de la puissance totale relevée par le module.",
+    i_volt_phases: "Les trois phases sont suivies.",
+    c_note_producer: "Seule l'électricité soutirée au réseau est comptée ; la vente de votre production n'entre pas dans ce calcul.",
     i_fit_ok: "Abonnement {kva} kVA adapté",
     i_fit_ok_detail: "Pic le plus haut : {va} VA, soit {pct} % de l'abonnement, sur {days} jours observés.",
     i_fit_tight: "Abonnement {kva} kVA serré",
@@ -5390,6 +5396,7 @@ export const HERO_I18N = {
   en: {
     title: "Live power",
     share: "{pct} % of your {kva} kVA contract",
+    injecting: "Injecting {va} VA into the grid",
     no_pref: "contract unknown",
     hc: "Off-peak hours",
     hp: "Peak hours",
@@ -5540,6 +5547,11 @@ export const HERO_I18N = {
     i_standby: "Standby load: {w} W around the clock",
     i_standby_detail: "About {kwh} kWh a year. This is what the home draws when nothing is on (each day's floor level, median over {days} days).",
     i_standby_detail_eur: "About {kwh} kWh and €{eur} a year. This is what the home draws when nothing is on (each day's floor level, median over {days} days).",
+    i_standby_night: "Standby load: {w} W at night",
+    i_standby_night_detail: "Measured between midnight and 05:00, when nothing is produced (median over {days} nights). During the day your own production covers part of it, so no yearly cost is extrapolated.",
+    i_fit_total: "A three-phase meter only publishes one peak per phase: this is the peak of the total power read by the module.",
+    i_volt_phases: "All three phases are watched.",
+    c_note_producer: "Only the electricity drawn from the grid is counted; what you sell is not part of this calculation.",
     i_fit_ok: "The {kva} kVA contract fits",
     i_fit_ok_detail: "Highest peak: {va} VA, {pct} % of the contract, over {days} observed days.",
     i_fit_tight: "The {kva} kVA contract is tight",
@@ -5791,6 +5803,8 @@ export function heroCardConfig(ctx) {
   }
   if (indexes && Object.keys(indexes).length) card.indexes = indexes;
   if (prices) card.prices = prices;
+  // a producer draws nothing while injecting: say so instead of a bare zero
+  if (d.isProducer && m.injected_v_a) card.injected = m.injected_v_a;
   return card;
 }
 
@@ -6293,6 +6307,7 @@ export function compareCardConfig(ctx) {
   if (!hero || !hero.indexes || !rates || !GRID_OPTION_FOR[hero.tariff] || !rates.options[hero.tariff]) return null;
   const card = { type: `custom:${COMPARE_CARD_TAG}`, lang: ctx.lang, tariff: hero.tariff, indexes: hero.indexes, rates, grid_options: { columns: "full" } };
   if (ctx.discovery.prefVA) card.pref_va = ctx.discovery.prefVA;
+  if (ctx.discovery.isProducer) card.producer = true;
   return card;
 }
 
@@ -6307,13 +6322,16 @@ export const KVA_STEPS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
 /** Standby load ("talon"): for each full day, the level the hourly means do
  *  not go below (their 10th percentile — one odd hour cannot set it), then
  *  the median of the days. `rows` are hourly statistics `{start, mean}` (W).
- *  null with fewer than 3 full days. */
-export function standbyLoad(rows, timeZone) {
+ *  null with fewer than 3 full days. `night`: a producer's own production
+ *  hides the load during the day, so only 00:00–05:00 is read (4 hours at
+ *  least per night). */
+export function standbyLoad(rows, timeZone, { night = false } = {}) {
   const byDay = new Map();
   for (const r of rows || []) {
     const v = heroNum(r && r.mean);
     const ts = Number(r && r.start);
     if (v === null || !(v > 0) || !Number.isFinite(ts)) continue;
+    if (night && ts - energyDayStart(ts, timeZone) >= 5 * 3600e3) continue;
     const ymd = energyYmd(ts, timeZone);
     const day = `${ymd.ym}-${ymd.day}`;
     if (!byDay.has(day)) byDay.set(day, []);
@@ -6321,10 +6339,11 @@ export function standbyLoad(rows, timeZone) {
   }
   const floors = [];
   for (const vals of byDay.values()) {
-    if (vals.length < 20) continue;
+    if (vals.length < (night ? 4 : 20)) continue;
     vals.sort((a, b) => a - b);
-    // a day as flat as a ruler is a frozen sensor (measurement outage), not a load
-    if (vals[vals.length - 1] - vals[0] < 0.02 * vals[vals.length - 1]) continue;
+    // a day as flat as a ruler is a frozen sensor (measurement outage), not a load;
+    // five night hours can honestly be that flat, so only identical values count there
+    if (night ? vals[vals.length - 1] === vals[0] : vals[vals.length - 1] - vals[0] < 0.02 * vals[vals.length - 1]) continue;
     const pos = (vals.length - 1) * 0.1;
     const lo = Math.floor(pos);
     floors.push(vals[lo] + (vals[Math.ceil(pos)] - vals[lo]) * (pos - lo));
@@ -6368,6 +6387,22 @@ export function dailyPeaks(rows, timeZone) {
     byDay.set(`${ymd.ym}-${ymd.day}`, v);
   }
   return [...byDay.values()];
+}
+
+/** One maximum per local day from recorder statistics rows `{start, max}`,
+ *  oldest first: `{start, max}` with `start` the local midnight (ms). A
+ *  three-phase meter publishes a peak per phase only (SMAXSN1/2/3), never the
+ *  peak of the total: it is read from the readings of the total power. */
+export function dailyMaxFromStats(rows, timeZone) {
+  const byDay = new Map();
+  for (const r of rows || []) {
+    const v = heroNum(r && r.max);
+    const ts = Number(r && r.start);
+    if (v === null || !(v > 0) || !Number.isFinite(ts)) continue;
+    const start = energyDayStart(ts, timeZone);
+    if (!(byDay.get(start) >= v)) byDay.set(start, v);
+  }
+  return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([start, max]) => ({ start, max }));
 }
 
 /** Does the contract fit the peaks? `verdict`: "over" (a peak above the
@@ -6421,9 +6456,21 @@ export function insightsCardConfig(ctx) {
   if (!hero || (!m.active_power && !m.drawn_v_a_max_n1 && !m.active_power_max && !voltage)) return null;
   const card = { type: `custom:${INSIGHTS_CARD_TAG}`, lang: ctx.lang, tariff: hero.tariff, grid_options: { columns: "full" } };
   if (m.active_power) card.load = m.active_power;
-  if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
-  if (m.active_power_max) card.peak_today = m.active_power_max;
+  if (d.isTri) {
+    // three-phase: SMAXSN1 / SMAXSN1-1 are the peaks of phase 1 alone, not to
+    // be held against the whole contract — the total comes from statistics
+    card.peak_stats = d.powerEntity;
+    const others = [
+      m.average_rms_voltage_measure_period_ph_b ?? m.rms_voltage_ph_b,
+      m.average_rms_voltage_meas_period_ph_c ?? m.rms_voltage_ph_c,
+    ].filter(Boolean);
+    if (voltage && others.length) card.voltage_phases = others;
+  } else {
+    if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
+    if (m.active_power_max) card.peak_today = m.active_power_max;
+  }
   if (voltage) card.voltage = voltage;
+  if (d.isProducer) card.producer = true;
   for (const k of ["pref_va", "prices", "period", "stge", "tempo"]) if (hero[k] !== undefined) card[k] = hero[k];
   return card;
 }
@@ -6467,8 +6514,14 @@ export function powerCardConfig(ctx) {
   if (!d.powerEntity) return null;
   const card = { type: `custom:${POWER_CARD_TAG}`, lang: ctx.lang, power: d.powerEntity, grid_options: { columns: "full" } };
   if (m.active_power) card.load = m.active_power;
-  if (m.active_power_max) card.peak_today = m.active_power_max;
-  if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
+  if (d.isTri) {
+    // three-phase: the meter's own peaks are per phase; the two tiles show the
+    // peak of the total, read from the statistics of the total power
+    card.peak_stats = d.powerEntity;
+  } else {
+    if (m.active_power_max) card.peak_today = m.active_power_max;
+    if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
+  }
   if (!d.isTri && m.rms_voltage) card.voltage = m.rms_voltage;
   if (!d.isTri && m.rms_current) card.current = m.rms_current;
   if (d.prefVA) card.pref_va = d.prefVA;
@@ -6742,7 +6795,8 @@ function defineZlinkyCards() {
       const dark = !!(hass.themes && hass.themes.darkMode);
       // a Tempo day runs from 06:00 to 06:00: before 6, the "next colour" starts this morning
       const early = new Date().getHours() < 6;
-      const sig = JSON.stringify([s, watts, period, today, hcChange, dark, early]);
+      const injected = cfg.injected ? heroNum(st(cfg.injected)) : null;
+      const sig = JSON.stringify([s, watts, period, today, hcChange, dark, early, injected]);
       if (sig === this._sig) return;
       this._sig = sig;
 
@@ -6773,6 +6827,11 @@ function defineZlinkyCards() {
       if (showW && s !== null) subParts.push(`${this._fmt(Math.round(s))} VA`);
       if (load) subParts.push(t("share", { pct: this._fmt(load.pct), kva: this._fmt(cfg.pref_va / 1000, cfg.pref_va % 1000 ? 1 : 0) }));
       else if (!heroNum(cfg.pref_va)) subParts.push(t("no_pref"));
+      if (injected !== null && injected > 0) {
+        // nothing is drawn while the home injects: "0 VA · 0 % of the contract" would only be noise
+        if (!(s > 0)) subParts.length = 0;
+        subParts.unshift(t("injecting", { va: this._fmt(Math.round(injected)) }));
+      }
       el.sub.textContent = subParts.join(" · ");
       el.meter.hidden = !load;
       if (load) {
@@ -8067,6 +8126,7 @@ ha-card { background-image: none; }
       const hchp = res.options.find((o) => o.key === "hchp");
       if (hchp && hchp.basis === "tempo_hours") notes.push(t("c_note_tempo_hours"));
       if (hchp && hchp.basis === "estimate") notes.push(t("c_note_estimate"));
+      if (cfg.producer) notes.push(t("c_note_producer"));
       notes.push(t("c_note_prices", { date: fmtDate(cfg.rates.applicable_from, this._lang), kva: num(cfg.rates.kva), src: cfg.rates.publisher || "EDF" }));
       // a few weeks say little about a year: said next to the verdict, not in the small print
       const short = res.days < 330;
@@ -8110,8 +8170,8 @@ ha-card { background-image: none; }
     }
 
     setConfig(config) {
-      if (!config || !["load", "peak_prev", "peak_today", "voltage"].some((k) => typeof config[k] === "string")) {
-        throw new Error("zlinky-insights-card: at least one of `load`, `peak_prev`, `peak_today`, `voltage` must be an entity id");
+      if (!config || !["load", "peak_prev", "peak_today", "peak_stats", "voltage"].some((k) => typeof config[k] === "string")) {
+        throw new Error("zlinky-insights-card: at least one of `load`, `peak_prev`, `peak_today`, `peak_stats`, `voltage` must be an entity id");
       }
       this._cfg = { ...config };
       this._lang = config.lang === "en" ? "en" : "fr";
@@ -8167,7 +8227,7 @@ ha-card { background-image: none; }
       if (Date.now() - this._loadedAt < 60e3) return;
       this._loading = true;
       const now = Date.now();
-      const data = { load: null, history: {} };
+      const data = { load: null, history: {}, peaks: null };
       try {
         if (cfg.load) {
           const stats = await hass.callWS({
@@ -8184,7 +8244,7 @@ ha-card { background-image: none; }
         data.load = null;
       }
       try {
-        const ids = [cfg.peak_prev, cfg.voltage].filter(Boolean);
+        const ids = [cfg.peak_prev, cfg.voltage, ...(Array.isArray(cfg.voltage_phases) ? cfg.voltage_phases : [])].filter((x) => typeof x === "string");
         if (ids.length) {
           data.history = (await hass.callWS({
             type: "history/history_during_period",
@@ -8198,6 +8258,21 @@ ha-card { background-image: none; }
         }
       } catch (err) {
         data.history = {};
+      }
+      try {
+        if (cfg.peak_stats) {
+          const stats = await hass.callWS({
+            type: "recorder/statistics_during_period",
+            start_time: new Date(now - 30 * 864e5).toISOString(),
+            end_time: new Date(now).toISOString(),
+            statistic_ids: [cfg.peak_stats],
+            period: "hour",
+            types: ["max"],
+          });
+          data.peaks = (stats && stats[cfg.peak_stats]) || [];
+        }
+      } catch (err) {
+        data.peaks = null;
       }
       this._data = data;
       this._loadedAt = Date.now();
@@ -8219,8 +8294,10 @@ ha-card { background-image: none; }
         if (red.price !== null && red.ratio !== null) detail = t("i_red_detail", { price: this._n(red.price, 4), ratio: this._n(red.ratio, 1) });
         out.push({ level: "warn", title, detail: `${detail} ${t("i_red_tip")}`, entity: cfg.stge || cfg.period });
       }
-      const standby = data && data.load ? standbyLoad(data.load, tz) : null;
-      if (standby) {
+      const standby = data && data.load ? standbyLoad(data.load, tz, { night: !!cfg.producer }) : null;
+      if (standby && cfg.producer) {
+        out.push({ level: "none", title: t("i_standby_night", { w: this._n(Math.round(standby.watts / 10) * 10) }), detail: t("i_standby_night_detail", { days: standby.days }), entity: cfg.load });
+      } else if (standby) {
         const price = flatLoadPrice(cfg.tariff, cfg.prices);
         const kwh = this._n(Math.round(standby.kwh_year / 10) * 10);
         const detail = price === null
@@ -8228,20 +8305,28 @@ ha-card { background-image: none; }
           : t("i_standby_detail_eur", { kwh, eur: this._n(Math.round((standby.kwh_year * price) / 10) * 10), days: standby.days });
         out.push({ level: "none", title: t("i_standby", { w: this._n(Math.round(standby.watts / 10) * 10) }), detail, entity: cfg.load });
       }
-      const peaks = data && data.history && cfg.peak_prev ? dailyPeaks(data.history[cfg.peak_prev], tz) : [];
-      const today = heroNum(this._state(cfg.peak_today));
-      if (today !== null && today > 0) peaks.push(today);
+      let peaks;
+      if (cfg.peak_stats) {
+        peaks = data && data.peaks ? dailyMaxFromStats(data.peaks, tz).map((p) => p.max) : [];
+      } else {
+        peaks = data && data.history && cfg.peak_prev ? dailyPeaks(data.history[cfg.peak_prev], tz) : [];
+        const today = heroNum(this._state(cfg.peak_today));
+        if (today !== null && today > 0) peaks.push(today);
+      }
       const fit = peakAdvice(peaks, cfg.pref_va, cfg.tariff);
       if (fit) {
         const kva = this._n(cfg.pref_va / 1000, cfg.pref_va % 1000 ? 1 : 0);
         const vars = { kva, va: this._n(Math.round(fit.max)), pct: fit.pct, days: fit.days, lower: fit.lower };
         const level = fit.verdict === "over" ? "crit" : fit.verdict === "tight" ? "warn" : fit.verdict === "lower" ? "none" : "good";
-        out.push({ level, title: t(`i_fit_${fit.verdict}`, vars), detail: t(`i_fit_${fit.verdict}_detail`, vars), entity: cfg.peak_prev || cfg.peak_today });
+        const detail = t(`i_fit_${fit.verdict}_detail`, vars) + (cfg.peak_stats ? ` ${t("i_fit_total")}` : "");
+        out.push({ level, title: t(`i_fit_${fit.verdict}`, vars), detail, entity: cfg.peak_stats || cfg.peak_prev || cfg.peak_today });
       }
-      const volt = data && data.history && cfg.voltage ? voltageQuality(data.history[cfg.voltage]) : null;
+      const phases = Array.isArray(cfg.voltage_phases) ? cfg.voltage_phases.filter((x) => typeof x === "string") : [];
+      const volt = data && data.history && cfg.voltage ? voltageQuality([cfg.voltage, ...phases].flatMap((id) => data.history[id] || [])) : null;
       if (volt) {
         const vars = { min: this._n(Math.round(volt.min)), max: this._n(Math.round(volt.max)), out: volt.out, n: volt.n };
-        out.push({ level: volt.ok ? "good" : "warn", title: t(volt.ok ? "i_volt_ok" : "i_volt_out", vars), detail: t(volt.ok ? "i_volt_ok_detail" : "i_volt_out_detail", vars), entity: cfg.voltage });
+        const detail = t(volt.ok ? "i_volt_ok_detail" : "i_volt_out_detail", vars) + (phases.length ? ` ${t("i_volt_phases")}` : "");
+        out.push({ level: volt.ok ? "good" : "warn", title: t(volt.ok ? "i_volt_ok" : "i_volt_out", vars), detail, entity: cfg.voltage });
       }
       return out;
     }
@@ -8421,8 +8506,8 @@ ha-card { background-image: none; }
         });
       }
       const cfg = () => this._cfg;
-      el.tPeak.addEventListener("click", () => this._moreInfo(cfg().peak_today));
-      el.tPrev.addEventListener("click", () => this._moreInfo(cfg().peak_prev));
+      el.tPeak.addEventListener("click", () => this._moreInfo(cfg().peak_today || cfg().peak_stats));
+      el.tPrev.addEventListener("click", () => this._moreInfo(cfg().peak_prev || cfg().peak_stats));
       el.tLoad.addEventListener("click", () => this._moreInfo(cfg().load));
       el.tVolt.addEventListener("click", () => this._moreInfo(cfg().voltage));
       const at = (ev) => {
@@ -8464,8 +8549,8 @@ ha-card { background-image: none; }
       el.lPrev.textContent = t("p_peak_prev");
       el.lLoad.textContent = t("p_last_slot");
       el.lVolt.textContent = t("p_voltage");
-      el.tPeak.hidden = !cfg.peak_today;
-      el.tPrev.hidden = !cfg.peak_prev;
+      el.tPeak.hidden = !(cfg.peak_today || cfg.peak_stats);
+      el.tPrev.hidden = !(cfg.peak_prev || cfg.peak_stats);
       el.tLoad.hidden = !cfg.load;
       el.tVolt.hidden = !cfg.voltage;
       const r = POWER_RANGES[this._range];
@@ -8499,6 +8584,14 @@ ha-card { background-image: none; }
       if (!el) return;
       const dark = !!(hass.themes && hass.themes.darkMode);
       const vals = ["peak_today", "peak_prev", "load", "voltage", "current"].map((k) => heroNum(this._state(cfg[k])));
+      if (cfg.peak_stats) {
+        // three-phase: peaks of the total power, from statistics; the reading
+        // of the moment covers the minutes statistics have not closed yet
+        const pk = this._peaks || {};
+        const live = heroNum(this._state(cfg.peak_stats));
+        vals[0] = pk.today == null && live === null ? null : Math.max(pk.today ?? 0, live ?? 0);
+        vals[1] = pk.prev ?? null;
+      }
       const sig = JSON.stringify([vals, dark]);
       if (sig === this._sig) return;
       this._sig = sig;
@@ -8554,6 +8647,28 @@ ha-card { background-image: none; }
         return;
       }
       this._draw();
+      if (cfg.peak_stats) {
+        try {
+          const tz = hass.config && hass.config.time_zone;
+          const day0 = energyDayStart(Date.now(), tz);
+          const prev0 = energyDayStart(day0 - 12 * 3600e3, tz);
+          const stats = await hass.callWS({
+            type: "recorder/statistics_during_period",
+            start_time: new Date(prev0).toISOString(),
+            end_time: new Date().toISOString(),
+            statistic_ids: [cfg.peak_stats],
+            period: "5minute",
+            types: ["max"],
+          });
+          const days = dailyMaxFromStats((stats && stats[cfg.peak_stats]) || [], tz);
+          const at = (start) => (days.find((x) => x.start === start) || {}).max ?? null;
+          this._peaks = { today: at(day0), prev: at(prev0) };
+        } catch (err) {
+          this._peaks = null;
+        }
+        this._sig = "";
+        this._render();
+      }
     }
 
     _draw() {

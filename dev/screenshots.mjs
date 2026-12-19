@@ -4,7 +4,9 @@
 //   python dev/serve.py            (serves the repository on :8765)
 //   node dev/screenshots.mjs       (writes docs/screenshots/*.png)
 //
-// CHROME=<path to chrome or edge> overrides the browser, PREVIEW=<url> the page.
+// CHROME=<path to chrome or edge> overrides the browser, PREVIEW=<url> the page,
+// OUT=<folder> the destination; a JSON list of [name, query, tag, width] as the
+// first argument replaces the README set (to look at another scene).
 // The preview replays an anonymised snapshot: no meter identifier is drawn.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -13,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = join(root, "docs", "screenshots");
+const out = process.env.OUT || join(root, "docs", "screenshots");
 const PREVIEW = process.env.PREVIEW || "http://localhost:8765/dev/preview.html";
 const CHROME = process.env.CHROME || [
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -77,7 +79,7 @@ try {
 
   mkdirSync(out, { recursive: true });
   await send("Page.enable");
-  for (const [name, query, tag, width] of SHOTS) {
+  for (const [name, query, tag, width] of process.argv[2] ? JSON.parse(process.argv[2]) : SHOTS) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 1400, deviceScaleFactor: 2, mobile: false });
     await send("Page.navigate", { url: `${PREVIEW}?${query}` });
     // the page is a module graph: wait until the card element is really there

@@ -3,6 +3,22 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Corrigé
+
+Vérification des cartes maison sur les compteurs **triphasés** et **producteurs** (les vues de la v1 les traitaient déjà ; les nouvelles cartes, non).
+
+- **Triphasé, pics de puissance.** Zigbee2MQTT ne publie en triphasé qu'un pic par phase (`SMAXSN1`, `SMAXSN2`, `SMAXSN3`), jamais celui du total. Les cartes « Ma puissance » et « À retenir » comparaient le pic de la **phase 1** à tout l'abonnement : un 9 kVA chargé à 90 % pouvait se voir suggérer un abonnement inférieur. Le pic du jour, celui de la veille et le verdict sur l'abonnement viennent maintenant de la puissance **totale** (statistiques de `SINSTS`), et la carte le dit.
+- **Triphasé, tension.** « Tension normale » ne regardait que la phase 1 ; les trois phases sont suivies.
+- **Producteur, injection.** Pendant l'injection le compteur annonce 0 VA soutiré : la vue d'ensemble affiche « Injection en cours : … VA vers le réseau » au lieu d'un « 0 W · 0 % de l'abonnement ».
+- **Producteur, talon de veille.** La production masque la consommation en journée : le talon est lu entre minuit et 5 h, et son coût annuel n'est plus extrapolé.
+- **Producteur, comparateur d'options** : une note précise que seule l'électricité soutirée est comptée, pas la vente de la production.
+
+### Ajouté
+
+- Aperçu local : scène `?scene=tri` (triphasé producteur en injection).
+
 ## [2.0.0-beta.8] — 2026-12-19 — « Cartes maison »
 
 ### Corrigé

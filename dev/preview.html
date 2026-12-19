@@ -7,7 +7,8 @@
 <!--
   Local preview of ZLinky One's own cards, outside Home Assistant.
   Serve the repository root (python -m http.server 8765) and open
-  /dev/preview.html. Query: ?theme=light|dark, ?scene=tempo|rouge|base|nohist,
+  /dev/preview.html. Query: ?theme=light|dark, ?scene=tempo|rouge|base|nohist|tri
+  (tri: a three-phase producer, injecting),
   ?card=hero|energy|meter (default: all), ?rte=0 (Tempo colours from the meter only), ?w=1120,380 (card widths), ?lang=en
 -->
 <style>
@@ -67,6 +68,13 @@ const states = {
   "sensor.rte_tempo_heures_creuses_changement": state(iso(22)),
 };
 for (const k of Object.keys(now)) states[E(k)] = state(now[k], { unit_of_measurement: "kWh" });
+if (scene === "tri") {
+  // a three-phase producer in the middle of a sunny day: nothing drawn, 1.2 kVA injected
+  states[E("sinsts")] = state(0, { unit_of_measurement: "VA" });
+  states[E("sinsti")] = state(1210, { unit_of_measurement: "VA" });
+  states[E("umoy2")] = state(240, { unit_of_measurement: "V" });
+  states[E("umoy3")] = state(234, { unit_of_measurement: "V" });
+}
 
 const hass = {
   states,
@@ -110,8 +118,9 @@ const hass = {
         // daily peaks seen on the real meter (17 to 19 Dec), padded with plausible earlier days
         const peaks = scene === "rouge" ? [4100, 3900, 5200, 4700, 5400, 4300, 5100, 4800] : [2650, 2980, 2420, 3310, 2870, 2090, 3400, 3150];
         out[eid] = peaks.map((v, i) => ({ s: String(v), lu: (t1 - (peaks.length - 1 - i) * 864e5) / 1000 - 3600 }));
-      } else if (eid === E("umoy1")) {
-        out[eid] = Array.from({ length: 240 }, (_, i) => ({ s: String(236 + ((i * 7) % 6) + (scene === "rouge" && i % 97 === 0 ? 19 : 0)), lu: (t1 - (240 - i) * 3600e3) / 1000 }));
+      } else if (eid === E("umoy1") || eid === E("umoy2") || eid === E("umoy3")) {
+        const shift = eid === E("umoy2") ? 3 : eid === E("umoy3") ? -4 : 0;
+        out[eid] = Array.from({ length: 240 }, (_, i) => ({ s: String(shift + 236 + ((i * 7) % 6) + (scene === "rouge" && i % 97 === 0 ? 19 : 0)), lu: (t1 - (240 - i) * 3600e3) / 1000 }));
       } else if (eid === E("relais") || eid === E("ltarf")) {
         // relay 1 follows the off-peak hours (22:00 to 06:00); in the "rouge" scene relay 3 also closes an hour a day, never at the same time
         const rows = [];
@@ -154,6 +163,23 @@ function statistics(msg) {
       if (v !== null) rows.push({ start: ts, mean: v * (1 + 0.05 * Math.sin(ts / 864e5)) });
     }
     return { [E("ccasn")]: rows };
+  }
+  if ((msg.types || []).includes("max")) {
+    // maxima of the total apparent power (three-phase peaks): the real day replayed, a little different each day
+    const id = msg.statistic_ids[0];
+    const step = msg.period === "5minute" ? 300e3 : 3600e3;
+    const t1 = Date.parse(msg.end_time);
+    const len = SNAPSHOT.max.length;
+    const rows = [];
+    for (let ts = Math.ceil(Date.parse(msg.start_time) / step) * step; ts + step <= t1; ts += step) {
+      let mx = null;
+      for (let k = Math.round((ts - t1) / 3e5); k < Math.round((ts + step - t1) / 3e5); k++) {
+        const v = SNAPSHOT.max[((k % len) + len) % len];
+        if (v !== null && (mx === null || v > mx)) mx = v;
+      }
+      if (mx !== null) rows.push({ start: ts, max: Math.round(mx * (1.9 + 0.25 * Math.sin(Math.floor(ts / 864e5)))) });
+    }
+    return { [id]: rows };
   }
   if (msg.period === "5minute") {
     // the hero's midnight baseline: the last 5-minute state before midnight
@@ -220,6 +246,14 @@ const insightsConfig = { type: "custom:zlinky-insights-card", lang: tempoConfig.
   load: E("ccasn"), peak_prev: E("smaxsn_1"), peak_today: E("smaxsn"), voltage: E("umoy1"), prices: tempoConfig.prices, period: E("ltarf"), stge: E("stge") };
 const powerConfig = { type: "custom:zlinky-power-card", lang: tempoConfig.lang, power: E("sinsts"), load: E("ccasn"), peak_today: E("smaxsn"), peak_prev: E("smaxsn_1"),
   voltage: E("urms1"), current: E("irms1"), pref_va: 6000 };
+if (scene === "tri") {
+  tempoConfig.injected = E("sinsti");
+  tempoConfig.pref_va = 12000;
+  compareConfig.producer = true;
+  for (const c of [insightsConfig, powerConfig]) { delete c.peak_today; delete c.peak_prev; c.peak_stats = E("sinsts"); c.pref_va = 12000; }
+  Object.assign(insightsConfig, { voltage_phases: [E("umoy2"), E("umoy3")], producer: true });
+  delete powerConfig.voltage; delete powerConfig.current;
+}
 const which = q.get("card");
 if (scene === "base") { states[E("east")] = state(20596.395, { unit_of_measurement: "kWh" }); start.east = 20588.435; }
 
