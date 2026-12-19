@@ -57,6 +57,10 @@ const states = {
   [E("stge")]: state(scene === "rouge" ? "0B3AD480" : "013AC401"),
   [E("relais")]: state(scene === "rouge" ? 5 : 0),
   [E("smaxsn")]: state(scene === "rouge" ? 5648 : 2580, { unit_of_measurement: "VA" }),
+  [E("smaxsn_1")]: state(scene === "rouge" ? 4800 : 3150, { unit_of_measurement: "VA" }),
+  [E("ccasn")]: state(scene === "rouge" ? 4810 : 584, { unit_of_measurement: "W" }),
+  [E("urms1")]: state(scene === "rouge" ? 231 : 238, { unit_of_measurement: "V" }),
+  [E("irms1")]: state(scene === "rouge" ? 23 : 3, { unit_of_measurement: "A" }),
   "sensor.rte_tempo_couleur_actuelle": state(scene === "rouge" ? "Rouge" : "Bleu"),
   "sensor.rte_tempo_prochaine_couleur": state(scene === "rouge" ? "Blanc" : "Bleu"),
   "binary_sensor.rte_tempo_heures_creuses": state("off"),
@@ -77,15 +81,31 @@ const hass = {
     for (const eid of msg.entity_ids) {
       if (eid === E("sinsts")) {
         if (scene === "nohist") { out[eid] = []; continue; }
-        const n = SNAPSHOT.max.length;
-        const step = (t1 - t0) / n;
+        // the real day is replayed as many times as the window needs, ending now
+        const len = SNAPSHOT.max.length;
+        const step = 864e5 / len;
+        const n = Math.round((t1 - t0) / step);
         const boost = scene === "rouge" ? 1.55 : 1;
-        out[eid] = SNAPSHOT.max.flatMap((mx, i) => {
+        out[eid] = Array.from({ length: n }, (_, k) => k).flatMap((k) => {
+          const i = (((k - n) % len) + len) % len;
+          const mx = SNAPSHOT.max[i];
           if (mx === null) return [];
           const mean = SNAPSHOT.mean[i];
-          const lu = (t0 + i * step) / 1000;
+          const lu = (t0 + k * step) / 1000;
           return [{ s: String(Math.round(mx * boost)), lu: lu + 10 }, { s: String(Math.round(Math.max(0, 2 * mean - mx) * boost)), lu: lu + 150 }];
         });
+      } else if (eid === E("ccasn")) {
+        // the meter's half-hour load: mean of the six 5-minute slots, in watts, published 10 s after :00 and :30
+        const len = SNAPSHOT.mean.length;
+        const boost = scene === "rouge" ? 1.55 : 1;
+        const rows = [];
+        for (let ts = Math.ceil(t0 / 18e5) * 18e5; ts <= t1; ts += 18e5) {
+          const end = Math.round((ts - t1) / 3e5);
+          let sum = 0, cnt = 0;
+          for (let k = end - 6; k < end; k++) { const v = SNAPSHOT.mean[((k % len) + len) % len]; if (v !== null) { sum += v; cnt++; } }
+          if (cnt) rows.push({ s: String(Math.round(Math.max(0, 1.06 * (sum / cnt) - 190) * boost)), lu: ts / 1000 + 10 });
+        }
+        out[eid] = rows;
       } else if (eid === E("smaxsn_1")) {
         // daily peaks seen on the real meter (17 to 19 Dec), padded with plausible earlier days
         const peaks = scene === "rouge" ? [4100, 3900, 5200, 4700, 5400, 4300, 5100, 4800] : [2650, 2980, 2420, 3310, 2870, 2090, 3400, 3150];
@@ -174,6 +194,8 @@ const meterConfig = { type: "custom:zlinky-meter-card", lang: tempoConfig.lang, 
 if (q.get("rte") === "0") { delete tempoConfig.tempo; tempoConfig.stge = E("stge"); }
 const insightsConfig = { type: "custom:zlinky-insights-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo", pref_va: 6000,
   load: E("ccasn"), peak_prev: E("smaxsn_1"), peak_today: E("smaxsn"), voltage: E("umoy1"), prices: tempoConfig.prices, period: E("ltarf"), stge: E("stge") };
+const powerConfig = { type: "custom:zlinky-power-card", lang: tempoConfig.lang, power: E("sinsts"), load: E("ccasn"), peak_today: E("smaxsn"), peak_prev: E("smaxsn_1"),
+  voltage: E("urms1"), current: E("irms1"), pref_va: 6000 };
 const which = q.get("card");
 if (scene === "base") { states[E("east")] = state(20596.395, { unit_of_measurement: "kWh" }); start.east = 20588.435; }
 
@@ -185,7 +207,7 @@ for (const w of widths) {
   col.style.width = `${w}px`;
   col.innerHTML = `<h2>${w} px</h2>`;
   stage.append(col);
-  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig]]) {
+  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig], ["zlinky-power-card", powerConfig]]) {
     if (which && !tag.includes(which)) continue;
     const card = document.createElement(tag);
     card.setConfig(conf);

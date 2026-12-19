@@ -171,6 +171,8 @@ Depuis la v2.0, ZLinky One dessine ses propres cartes : aucune dépendance à in
 | `custom:zlinky-hero-card` | Vue d'ensemble | Puissance en direct, part de l'abonnement, consommation et coût depuis minuit, prix en cours, Tempo aujourd'hui et demain, courbe 24 h |
 | `custom:zlinky-energy-card` | Énergie | Aujourd'hui, hier, mois en cours, estimation de fin de mois, 30 jours par période tarifaire (kWh ou €) |
 | `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais |
+| `custom:zlinky-power-card` | Puissance | Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement |
+| `custom:zlinky-insights-card` | Vue d'ensemble, Puissance | « À retenir » : talon de veille et son coût annuel, abonnement adapté ou non aux pics, tension dans la norme ou non, jour Rouge Tempo annoncé |
 
 Les cartes sont posées par le tableau de bord ; elles sont aussi proposées dans le sélecteur de cartes de Home Assistant. `own_cards: false` rend l'assemblage Mushroom / mini-graph / Plotly de la v1.
 
@@ -343,7 +345,9 @@ All options are optional; see the [configuration table](#%EF%B8%8F-options-de-co
 
 ### Own cards (v2.0)
 
-Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-meter-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
+Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-meter-card`, `custom:zlinky-power-card`, `custom:zlinky-insights-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
+
+The **insights card** ("Worth knowing") turns the figures into plain statements: the standby load and what it costs per year on your tariff's own calendar, whether the contract fits the observed peaks, whether the voltage stays within 230 V ± 10 %, and what an announced Tempo red day costs. The **power card** plots the power drawn over 24 h, 3 days or 7 days together with the active power the meter measured.
 
 ### Linky relays
 

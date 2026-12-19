@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.1";
+export const VERSION = "2.0.0-beta.2";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -129,6 +129,10 @@ export const I18N = {
     "power.no_pref": "Puissance apparente instantanée",
     "expl.power_total":
       "Votre puissance apparente sur 24 h, colorée selon votre abonnement : vert = à l'aise, orange = au-delà de 60 %, rouge = proche de la coupure (85 %). Le chiffre au centre est la valeur actuelle.",
+    "expl.power_card":
+      "En bleu, le pic de puissance apparente (VA) de chaque tranche : c'est lui que le compteur compare à votre abonnement. En orange, la puissance active (W) que le compteur a mesurée par demi-heure : c'est elle qui est facturée. Choisissez 24 h, 3 jours ou 7 jours ; survolez la courbe pour lire les valeurs.",
+    "expl.power_card_va":
+      "Le pic de puissance apparente (VA) de chaque tranche : c'est lui que le compteur compare à votre abonnement. Choisissez 24 h, 3 jours ou 7 jours ; survolez la courbe pour lire les valeurs.",
     "expl.conso_live":
       "Deux courbes sur 6 h : la puissance apparente (VA, moyenne par quart d'heure) et la charge moyenne par demi-heure (W) telle que la voit votre fournisseur. Survolez les points pour lire les valeurs.",
     "expl.conso_live_tri":
@@ -526,6 +530,10 @@ export const I18N = {
     "power.no_pref": "Instantaneous apparent power",
     "expl.power_total":
       "Your apparent power over 24 h, coloured against your contract: green = comfortable, orange = above 60 %, red = close to a trip (85 %). The centre figure is the current value.",
+    "expl.power_card":
+      "In blue, the peak apparent power (VA) of each slot: this is what the meter compares to your contract. In orange, the active power (W) the meter measured per half-hour: this is what you are billed for. Pick 24 h, 3 days or 7 days; hover the curve to read values.",
+    "expl.power_card_va":
+      "The peak apparent power (VA) of each slot: this is what the meter compares to your contract. Pick 24 h, 3 days or 7 days; hover the curve to read values.",
     "expl.conso_live":
       "Two traces over 6 h: the apparent power (VA, 15-minute average) and the 30-minute average load (W) as your supplier sees it. Hover the points to read values.",
     "expl.conso_live_tri":
@@ -4509,8 +4517,15 @@ export class ZlinkyPowerViewStrategy {
     // S1 — "Conso live (6 h)" points graph (D2a) first, then the load curve
     //      today vs yesterday. Mono: the standalone CCASN sparkline is
     //      dropped (CCASN is now the second Conso live trace); tri keeps it.
+    // v2.0: the own power card (24 h / 3 d / 7 d, measured watts, peaks against
+    // the contract) and the insights open the view. On a single-phase meter
+    // it replaces the 6 h "Conso live" graph, which showed the same two
+    // series; three-phase keeps that graph for its per-phase traces.
+    const powerCard = options.own_cards === false ? null : powerCardConfig(ctx);
+    const insightsCard = powerCard ? insightsCardConfig(ctx) : null;
     const liveCards = [];
-    liveCards.push(...withCaption(ctx, consoLiveCard(ctx), t(d.isTri ? "expl.conso_live_tri" : "expl.conso_live")));
+    if (powerCard) liveCards.push(...withCaption(ctx, powerCard, t(powerCard.load ? "expl.power_card" : "expl.power_card_va")));
+    if (!powerCard || d.isTri) liveCards.push(...withCaption(ctx, consoLiveCard(ctx), t(d.isTri ? "expl.conso_live_tri" : "expl.conso_live")));
     liveCards.push(...withCaption(ctx, loadCurveCard(ctx), t("expl.power_vs_yesterday")));
     if (m.active_power && d.isTri) {
       liveCards.push(
@@ -4603,6 +4618,7 @@ export class ZlinkyPowerViewStrategy {
     }
     return wrapView([
       { heading: t("head.live_now"), icon: "mdi:pulse", cards: liveCards },
+      { column_span: 3, cards: insightsCard ? [insightsCard] : [] },
       { heading: t("head.real_power"), icon: "mdi:lightning-bolt-circle", cards: realCards },
       { heading: t("head.grid_quality"), icon: "mdi:sine-wave", cards: gridCards },
       { heading: t("head.records"), icon: "mdi:trophy", cards: recordCards },
@@ -5076,7 +5092,7 @@ export const HERO_CARD_TAG = "zlinky-hero-card";
 export const HERO_BUCKETS = 288;
 const HERO_HOLD_MS = 16 * 60e3; // Zigbee2MQTT reports at least every 15 min // 24 h in 5-minute buckets
 /** Cards this module defines itself: always available, whatever is installed. */
-export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card"];
+export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card"];
 const HERO_WINDOW_MS = 24 * 3600e3;
 const HERO_REFRESH_MS = 120e3;
 
@@ -5161,6 +5177,25 @@ export const HERO_I18N = {
     m_relay: "Relais {n}",
     m_physical: "contact physique",
     m_virtual: "virtuel",
+    p_title: "Ma puissance",
+    p_24h: "24 h",
+    p_3d: "3 j",
+    p_7d: "7 j",
+    p_peak_today: "Pic du jour",
+    p_peak_prev: "Pic de la veille",
+    p_last_slot: "Dernière demi-heure",
+    p_voltage: "Tension",
+    p_of_contract: "{pct} % de l'abonnement",
+    p_measured: "mesuré par le compteur",
+    p_current: "{a} A en ce moment",
+    p_chart: "Puissance appelée, {range}",
+    p_chart_sub: "pic par tranche de {min} min",
+    p_va: "Puissance apparente (VA)",
+    p_w: "Puissance active mesurée (W)",
+    p_contract: "Abonnement {kva} kVA",
+    p_peak: "Pic",
+    p_mean: "Moyenne",
+    p_tip_w: "Mesuré",
     i_title: "À retenir",
     i_loading: "Lecture de l'historique…",
     i_empty: "Pas encore assez d'historique pour en tirer quelque chose.",
@@ -5289,6 +5324,25 @@ export const HERO_I18N = {
     m_relay: "Relay {n}",
     m_physical: "physical contact",
     m_virtual: "virtual",
+    p_title: "My power",
+    p_24h: "24 h",
+    p_3d: "3 d",
+    p_7d: "7 d",
+    p_peak_today: "Today's peak",
+    p_peak_prev: "Yesterday's peak",
+    p_last_slot: "Last half-hour",
+    p_voltage: "Voltage",
+    p_of_contract: "{pct} % of the contract",
+    p_measured: "measured by the meter",
+    p_current: "{a} A right now",
+    p_chart: "Power drawn, {range}",
+    p_chart_sub: "peak per {min} min slot",
+    p_va: "Apparent power (VA)",
+    p_w: "Measured active power (W)",
+    p_contract: "{kva} kVA contract",
+    p_peak: "Peak",
+    p_mean: "Mean",
+    p_tip_w: "Measured",
     i_title: "Worth knowing",
     i_loading: "Reading the history…",
     i_empty: "Not enough history yet to say anything.",
@@ -5908,6 +5962,53 @@ export function insightsCardConfig(ctx) {
   if (m.active_power_max) card.peak_today = m.active_power_max;
   if (voltage) card.voltage = voltage;
   for (const k of ["pref_va", "prices", "period", "stge", "tempo"]) if (hero[k] !== undefined) card[k] = hero[k];
+  return card;
+}
+
+
+/* ── power card: pure helpers ────────────────────────────── */
+
+export const POWER_CARD_TAG = "zlinky-power-card";
+/** Ranges of the power chart: hours shown and number of slots drawn. */
+export const POWER_RANGES = { "24h": { hours: 24, slots: 288 }, "3d": { hours: 72, slots: 288 }, "7d": { hours: 168, slots: 336 } };
+
+/** The meter's measured active power (W) as steps: each value describes the
+ *  period that ENDS when it is published, so a step runs from the previous
+ *  row to its own. A silence longer than `maxGapMs` starts a new run.
+ *  Returns runs of `{t0, t1, v}`. */
+export function powerSteps(rows, t0, t1, maxGapMs = 95 * 60e3) {
+  const pts = (rows || [])
+    .map((r) => ({ t: Number(r && (r.lu ?? r.lc)) * 1000, v: heroNum(r && r.s) }))
+    .filter((p) => Number.isFinite(p.t) && p.t <= t1)
+    .sort((a, b) => a.t - b.t);
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (b.v === null || a.v === null || b.t - a.t > maxGapMs || b.t <= t0) continue;
+    out.push({ t0: Math.max(a.t, t0), t1: b.t, v: b.v });
+  }
+  return out;
+}
+
+/** Value of the step covering instant `t`, or null. */
+export function powerStepAt(steps, t) {
+  for (const s of steps || []) if (t >= s.t0 && t < s.t1) return s.v;
+  return null;
+}
+
+/** Card config from the strategy context; null without a power entity. */
+export function powerCardConfig(ctx) {
+  const d = ctx.discovery;
+  const m = d.map || {};
+  if (!d.powerEntity) return null;
+  const card = { type: `custom:${POWER_CARD_TAG}`, lang: ctx.lang, power: d.powerEntity, grid_options: { columns: "full" } };
+  if (m.active_power) card.load = m.active_power;
+  if (m.active_power_max) card.peak_today = m.active_power_max;
+  if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
+  if (!d.isTri && m.rms_voltage) card.voltage = m.rms_voltage;
+  if (!d.isTri && m.rms_current) card.current = m.rms_current;
+  if (d.prefVA) card.pref_va = d.prefVA;
   return card;
 }
 
@@ -7382,6 +7483,405 @@ ha-card { background-image: none; }
   }
 
   if (!customElements.get(INSIGHTS_CARD_TAG)) customElements.define(INSIGHTS_CARD_TAG, ZlinkyInsightsCard);
+
+  // Two series on one axis: apparent power (blue, slot 1) and the active
+  // power the meter measured (orange, slot 2) — the pair passes the dataviz
+  // palette validator on light and dark surfaces; the legend and the tooltip
+  // name both, so colour never works alone.
+  const POWER_CSS = `
+:host { --zl-series2: #f47230; }
+:host([dark]) { --zl-series2: #e76624; }
+ha-card { background-image: none; }
+.tiles { margin-top: 14px; }
+.wline { fill: none; stroke: var(--zl-series2); stroke-width: 2; stroke-linejoin: round; }
+.cross { stroke: var(--zl-axis); stroke-width: 1; }
+.mark2 { fill: var(--zl-series2); stroke: var(--zl-surface); stroke-width: 2; }
+.reftext { fill: var(--zl-ink2); font-size: 11px; }
+.sw.l { height: 3px; width: 14px; border-radius: 2px; }
+`;
+
+  const POWER_HTML = `
+<ha-card>
+  <div class="wrap">
+    <div class="head">
+      <h3 id="title"></h3>
+      <div class="seg" id="seg" role="group"><button type="button" data-r="24h"></button><button type="button" data-r="3d"></button><button type="button" data-r="7d"></button></div>
+    </div>
+    <div class="tiles">
+      <button class="tile" id="tPeak" type="button"><div class="label" id="lPeak"></div><div class="v" id="vPeak">—</div><div class="n" id="nPeak"></div></button>
+      <button class="tile" id="tPrev" type="button"><div class="label" id="lPrev"></div><div class="v" id="vPrev">—</div><div class="n" id="nPrev"></div></button>
+      <button class="tile" id="tLoad" type="button"><div class="label" id="lLoad"></div><div class="v" id="vLoad">—</div><div class="n" id="nLoad"></div></button>
+      <button class="tile" id="tVolt" type="button"><div class="label" id="lVolt"></div><div class="v" id="vVolt">—</div><div class="n" id="nVolt"></div></button>
+    </div>
+    <div class="chartHead"><b id="cTitle"></b><span id="cSub"></span></div>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart" tabindex="0" role="img">
+      <svg id="svg" aria-hidden="true"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </div>
+</ha-card>`;
+
+  class ZlinkyPowerCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._cfg = null;
+      this._hass = null;
+      this._el = null;
+      this._range = "24h";
+      this._series = null;
+      this._steps = [];
+      this._loadedAt = 0;
+      this._triedAt = 0;
+      this._loading = false;
+      this._timer = null;
+      this._ro = null;
+      this._sig = "";
+      this._hover = null;
+      this._geom = null;
+    }
+
+    static getStubConfig() {
+      return { power: "sensor.linky_apparent_power", load: "sensor.linky_active_power", pref_va: 6000 };
+    }
+
+    setConfig(config) {
+      if (!config || typeof config.power !== "string") throw new Error("zlinky-power-card: `power` must be an entity id (apparent power, VA)");
+      this._cfg = { ...config };
+      this._lang = config.lang === "en" ? "en" : "fr";
+      this._t = heroT(this._lang);
+      this._sig = "";
+      this._loadedAt = 0;
+      if (this._el) this._static();
+      if (this._hass) this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._cfg) return;
+      this._build();
+      this._render();
+      if (Date.now() - this._loadedAt > (this._range === "24h" ? 120e3 : 600e3)) this._load();
+    }
+
+    connectedCallback() {
+      this._timer = setInterval(() => this._load(), 120e3);
+      if (this._el && typeof ResizeObserver !== "undefined") {
+        this._ro = new ResizeObserver(() => this._draw());
+        this._ro.observe(this._el.chart);
+      }
+      this._load();
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+      this._timer = null;
+      if (this._ro) this._ro.disconnect();
+      this._ro = null;
+    }
+
+    getCardSize() {
+      return 7;
+    }
+
+    getGridOptions() {
+      return { columns: "full", min_columns: 6 };
+    }
+
+    _state(eid) {
+      const s = eid && this._hass ? this._hass.states[eid] : null;
+      return s ? s.state : null;
+    }
+
+    _moreInfo(entityId) {
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+    }
+
+    _n(v, digits = 0) {
+      return new Intl.NumberFormat(this._lang === "en" ? "en-GB" : "fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    }
+
+    _build() {
+      if (this._el) return;
+      const root = this.shadowRoot;
+      root.innerHTML = `<style>${HERO_CSS}${ENERGY_CSS}${POWER_CSS}</style>${POWER_HTML}`;
+      const el = {};
+      for (const node of root.querySelectorAll("[id]")) el[node.id] = node;
+      this._el = el;
+      for (const b of el.seg.querySelectorAll("button")) {
+        b.addEventListener("click", () => {
+          if (this._range === b.dataset.r) return;
+          this._range = b.dataset.r;
+          this._loadedAt = 0;
+          this._triedAt = 0;
+          this._hover = null;
+          this._static();
+          this._load();
+        });
+      }
+      const cfg = () => this._cfg;
+      el.tPeak.addEventListener("click", () => this._moreInfo(cfg().peak_today));
+      el.tPrev.addEventListener("click", () => this._moreInfo(cfg().peak_prev));
+      el.tLoad.addEventListener("click", () => this._moreInfo(cfg().load));
+      el.tVolt.addEventListener("click", () => this._moreInfo(cfg().voltage));
+      const at = (ev) => {
+        const g = this._geom;
+        if (!g) return null;
+        const px = ev.clientX - el.chart.getBoundingClientRect().left;
+        return Math.max(0, Math.min(g.n - 1, Math.floor(((px - g.left) / g.width) * g.n)));
+      };
+      el.chart.addEventListener("pointermove", (ev) => this._setHover(at(ev)));
+      el.chart.addEventListener("pointerdown", (ev) => this._setHover(at(ev)));
+      el.chart.addEventListener("pointerleave", () => this._setHover(null));
+      el.chart.addEventListener("blur", () => this._setHover(null));
+      el.chart.addEventListener("keydown", (ev) => {
+        const g = this._geom;
+        if (!g) return;
+        const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+        if (ev.key === "Escape") this._setHover(null);
+        if (!step) return;
+        ev.preventDefault();
+        this._setHover(Math.max(0, Math.min(g.n - 1, (this._hover ?? g.n - 1) + step)));
+      });
+      if (this.isConnected && typeof ResizeObserver !== "undefined" && !this._ro) {
+        this._ro = new ResizeObserver(() => this._draw());
+        this._ro.observe(el.chart);
+      }
+      this._static();
+    }
+
+    /** Everything that only depends on the config, the language and the range. */
+    _static() {
+      const { _el: el, _t: t, _cfg: cfg } = this;
+      if (!el) return;
+      el.title.textContent = t("p_title");
+      for (const b of el.seg.querySelectorAll("button")) {
+        b.textContent = t(`p_${b.dataset.r}`);
+        b.setAttribute("aria-pressed", String(b.dataset.r === this._range));
+      }
+      el.lPeak.textContent = t("p_peak_today");
+      el.lPrev.textContent = t("p_peak_prev");
+      el.lLoad.textContent = t("p_last_slot");
+      el.lVolt.textContent = t("p_voltage");
+      el.tPeak.hidden = !cfg.peak_today;
+      el.tPrev.hidden = !cfg.peak_prev;
+      el.tLoad.hidden = !cfg.load;
+      el.tVolt.hidden = !cfg.voltage;
+      const r = POWER_RANGES[this._range];
+      el.cTitle.textContent = t("p_chart", { range: t(`p_${this._range}`) });
+      el.cSub.textContent = t("p_chart_sub", { min: Math.round((r.hours * 60) / r.slots) });
+      el.chart.setAttribute("aria-label", `${t("p_chart", { range: t(`p_${this._range}`) })}. ${t("p_va")}${cfg.load ? `, ${t("p_w")}` : ""}`);
+      el.legend.innerHTML = "";
+      if (cfg.load) {
+        for (const [cls, color, label] of [["sw l", "var(--zl-series)", t("p_va")], ["sw l", "var(--zl-series2)", t("p_w")]]) {
+          const item = document.createElement("span");
+          const sw = document.createElement("i");
+          sw.className = cls;
+          sw.style.background = color;
+          item.append(sw, label);
+          el.legend.append(item);
+        }
+      }
+    }
+
+    _value(node, v, unit) {
+      node.textContent = "";
+      if (v === null) {
+        node.textContent = "—";
+        return;
+      }
+      node.append(this._n(v), Object.assign(document.createElement("small"), { textContent: unit }));
+    }
+
+    _render() {
+      const { _cfg: cfg, _t: t, _hass: hass, _el: el } = this;
+      if (!el) return;
+      const dark = !!(hass.themes && hass.themes.darkMode);
+      const vals = ["peak_today", "peak_prev", "load", "voltage", "current"].map((k) => heroNum(this._state(cfg[k])));
+      const sig = JSON.stringify([vals, dark]);
+      if (sig === this._sig) return;
+      this._sig = sig;
+      this.toggleAttribute("dark", dark);
+      const [peak, prev, load, volt, amps] = vals;
+      const pref = heroNum(cfg.pref_va);
+      const share = (v) => (v !== null && pref ? t("p_of_contract", { pct: Math.round((100 * v) / pref) }) : "");
+      this._value(el.vPeak, peak, "VA");
+      el.nPeak.textContent = share(peak);
+      this._value(el.vPrev, prev, "VA");
+      el.nPrev.textContent = share(prev);
+      this._value(el.vLoad, load, "W");
+      el.nLoad.textContent = t("p_measured");
+      this._value(el.vVolt, volt, "V");
+      el.nVolt.textContent = amps !== null ? t("p_current", { a: this._n(amps) }) : "";
+    }
+
+    async _load() {
+      const { _hass: hass, _cfg: cfg } = this;
+      if (!hass || !cfg || this._loading || !this.isConnected) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - this._triedAt < 30e3) return;
+      this._triedAt = Date.now();
+      this._loading = true;
+      const range = this._range;
+      const r = POWER_RANGES[range];
+      try {
+        const t1 = Date.now();
+        const t0 = t1 - r.hours * 3600e3;
+        const ids = [cfg.power, cfg.load].filter(Boolean);
+        const hist = await hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(t0).toISOString(),
+          end_time: new Date(t1).toISOString(),
+          entity_ids: ids,
+          minimal_response: true,
+          no_attributes: true,
+          significant_changes_only: false,
+        });
+        if (range === this._range) {
+          this._series = heroBuckets((hist && hist[cfg.power]) || [], t0, t1, r.slots);
+          this._steps = cfg.load ? powerSteps((hist && hist[cfg.load]) || [], t0, t1) : [];
+          this._loadedAt = Date.now();
+        }
+      } catch (err) {
+        if (typeof console !== "undefined") console.warn("zlinky-power-card: history unavailable", err);
+      } finally {
+        this._loading = false;
+      }
+      if (range !== this._range) {
+        this._triedAt = 0;
+        this._load();
+        return;
+      }
+      this._draw();
+    }
+
+    _draw() {
+      const { _el: el, _t: t, _cfg: cfg, _series: s } = this;
+      if (!el) return;
+      const W = Math.max(280, Math.round(el.chart.clientWidth || 600));
+      const H = W < 480 ? 180 : 230;
+      const left = 44;
+      const right = 10;
+      const top = 16;
+      const bottom = H - 22;
+      const svg = el.svg;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.setAttribute("height", String(H));
+      const f = (v) => v.toFixed(1);
+      if (!s || !s.max.some((v) => v !== null)) {
+        svg.innerHTML = `<text class="empty" x="${W / 2}" y="${H / 2}" text-anchor="middle">${t(this._loadedAt ? "chart_empty" : "i_loading")}</text>`;
+        this._geom = null;
+        el.tip.hidden = true;
+        return;
+      }
+      const n = s.max.length;
+      const width = W - left - right;
+      const steps = this._steps || [];
+      const pref = heroNum(cfg.pref_va);
+      const dataMax = Math.max(...s.max.filter((v) => v !== null), ...steps.map((p) => p.v), 0);
+      const showRef = pref !== null && pref > 0 && dataMax >= 0.75 * pref;
+      const scale = heroScale(showRef ? Math.max(dataMax, pref) : dataMax);
+      const x = (i) => left + ((i + 0.5) / n) * width;
+      const xt = (ts) => left + ((ts - s.t0) / (s.t1 - s.t0)) * width;
+      const y = (v) => bottom - (v / scale.top) * (bottom - top);
+      let out = "";
+      for (const v of scale.ticks) {
+        out += `<line class="grid" x1="${left}" x2="${W - right}" y1="${f(y(v))}" y2="${f(y(v))}"/>`;
+        out += `<text class="tick" x="${left - 6}" y="${f(y(v) + 4)}" text-anchor="end">${this._n(v)}</text>`;
+      }
+      out += `<line class="base" x1="${left}" x2="${W - right}" y1="${bottom}" y2="${bottom}"/>`;
+      // time axis: every 6 h on one day, every midnight beyond
+      const day = this._range !== "24h";
+      const tick = new Date(s.t0);
+      tick.setMinutes(0, 0, 0);
+      const locale = this._lang === "en" ? "en-GB" : "fr-FR";
+      for (let guard = 0; guard < 400; guard++) {
+        tick.setHours(tick.getHours() + 1);
+        const ts = tick.getTime();
+        if (ts >= s.t1) break;
+        if (ts <= s.t0 || tick.getHours() % (day ? 24 : 6) !== 0) continue;
+        const label = day ? tick.toLocaleDateString(locale, { weekday: "short", day: "numeric" }) : `${String(tick.getHours()).padStart(2, "0")}:00`;
+        const px = xt(ts);
+        if (px < left + 16 || px > W - right - 16) continue;
+        out += `<text class="tick" x="${f(px)}" y="${H - 6}" text-anchor="middle">${label}</text>`;
+      }
+      // apparent power: peak of each slot, drawn run by run
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) {
+          const d = run.map(([px, py], k) => `${k ? "L" : "M"}${f(px)},${f(py)}`).join(" ");
+          out += `<path class="area" d="${d} L${f(run[run.length - 1][0])},${bottom} L${f(run[0][0])},${bottom} Z"/><path class="line" d="${d}"/>`;
+        } else if (run.length === 1) {
+          out += `<circle class="mark" cx="${f(run[0][0])}" cy="${f(run[0][1])}" r="2"/>`;
+        }
+        run = [];
+      };
+      for (let i = 0; i < n; i++) {
+        if (s.max[i] === null) flush();
+        else run.push([x(i), y(s.max[i])]);
+      }
+      flush();
+      // measured active power: steps, joined when they touch
+      let d = "";
+      let last = null;
+      for (const p of steps) {
+        const x0 = xt(p.t0);
+        const x1 = xt(p.t1);
+        d += last !== null && Math.abs(last - p.t0) < 1000 ? ` V${f(y(p.v))} H${f(x1)}` : ` M${f(x0)},${f(y(p.v))} H${f(x1)}`;
+        last = p.t1;
+      }
+      if (d) out += `<path class="wline" d="${d.trim()}"/>`;
+      if (showRef) {
+        out += `<line class="ref" x1="${left}" x2="${W - right}" y1="${f(y(pref))}" y2="${f(y(pref))}"/>`;
+        out += `<text class="reftext" x="${W - right}" y="${f(y(pref) - 5)}" text-anchor="end">${t("p_contract", { kva: this._n(pref / 1000, pref % 1000 ? 1 : 0) })}</text>`;
+      }
+      out += `<g id="hover"></g>`;
+      svg.innerHTML = out;
+      this._geom = { W, n, left, width, top, bottom, x, y, xt };
+      this._setHover(this._hover);
+    }
+
+    _setHover(i) {
+      const { _el: el, _geom: g, _series: s, _t: t } = this;
+      if (!el) return;
+      const layer = el.svg.querySelector("#hover");
+      if (!g || !s || i === null || i === undefined || s.max[i] === null || s.max[i] === undefined) {
+        this._hover = null;
+        if (layer) layer.innerHTML = "";
+        el.tip.hidden = true;
+        return;
+      }
+      this._hover = i;
+      const px = g.x(i);
+      const a = s.t0 + i * s.step;
+      const w = powerStepAt(this._steps, a + s.step / 2);
+      const f = (v) => v.toFixed(1);
+      layer.innerHTML = `<line class="cross" x1="${f(px)}" x2="${f(px)}" y1="${g.top}" y2="${g.bottom}"/>` +
+        `<circle class="mark" cx="${f(px)}" cy="${f(g.y(s.max[i]))}" r="4"/>` +
+        (w !== null ? `<circle class="mark2" cx="${f(px)}" cy="${f(g.y(w))}" r="4"/>` : "");
+      const locale = this._lang === "en" ? "en-GB" : "fr-FR";
+      const hm = (ts) => new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+      const dayLabel = this._range === "24h" ? "" : `${new Date(a).toLocaleDateString(locale, { weekday: "short", day: "numeric" })} `;
+      el.tip.textContent = "";
+      const line = (text, bold) => {
+        const div = document.createElement("div");
+        if (bold) div.style.fontWeight = "500";
+        div.textContent = text;
+        el.tip.append(div);
+      };
+      line(`${dayLabel}${hm(a)} – ${hm(a + s.step)}`, true);
+      line(`${t("p_peak")} ${this._n(Math.round(s.max[i]))} VA`);
+      if (s.mean[i] !== null) line(`${t("p_mean")} ${this._n(Math.round(s.mean[i]))} VA`);
+      if (w !== null) line(`${t("p_tip_w")} ${this._n(Math.round(w))} W`);
+      el.tip.hidden = false;
+      const tw = el.tip.offsetWidth;
+      el.tip.style.left = `${Math.max(0, px + 12 + tw > g.W ? px - 12 - tw : px + 12)}px`;
+    }
+  }
+
+  if (!customElements.get(POWER_CARD_TAG)) customElements.define(POWER_CARD_TAG, ZlinkyPowerCard);
   if (typeof window !== "undefined") {
     window.customCards = window.customCards || [];
     if (!window.customCards.some((c) => c.type === HERO_CARD_TAG)) {
@@ -7389,6 +7889,13 @@ ha-card { background-image: none; }
         type: HERO_CARD_TAG,
         name: "ZLinky One — Puissance",
         description: "Puissance instantanée, période tarifaire, coût du jour et courbe 24 h du compteur Linky.",
+      });
+    }
+    if (!window.customCards.some((c) => c.type === POWER_CARD_TAG)) {
+      window.customCards.push({
+        type: POWER_CARD_TAG,
+        name: "ZLinky One — Ma puissance",
+        description: "Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement.",
       });
     }
     if (!window.customCards.some((c) => c.type === INSIGHTS_CARD_TAG)) {

@@ -3051,7 +3051,7 @@ for (const name of order) {
     const ic = ov.find((c) => c.type === "custom:zlinky-insights-card");
     assert(ic && ic.load === `${P}ccasn` && ic.peak_prev === `${P}smaxsn_1` && ic.peak_today === `${P}smaxsn` && ic.pref_va === hero.pref_va && ic.tariff === "tempo" && ic.voltage && gen.hass.states[ic.voltage],
       `v20 overview: insights card on the load curve, the peaks and the voltage (${JSON.stringify(ic)})`);
-    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
+    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
     // legacy path untouched
     const old = await generateAll({ ...real, config: { ...(real.config ?? {}), own_cards: false } });
     assert(!collectCards([...old.viewConfigs.values()]).some((c) => c.type.startsWith("custom:zlinky-")), "v20: own_cards false emits none of the new cards");
@@ -3065,6 +3065,33 @@ for (const name of order) {
     const genBase = await generateAll({ ...base, config: { ...(base.config ?? {}), own_cards: true } });
     const heroBase = collectCards(genBase.viewConfigs.get(genBase.dash.views[0].path)).find((c) => c.type === "custom:zlinky-hero-card");
     assert(heroBase && JSON.stringify(Object.keys(heroBase.indexes)) === JSON.stringify(["base"]) && !heroBase.tempo, "v20 hero config (BASE): one index, no Tempo block");
+
+    // ── power card: the Puissance view opens on it ──
+    {
+      const powSecs = sectionsOf(gen.viewConfigs.get("puissance"));
+      const powCards = collectCards(gen.viewConfigs.get("puissance"));
+      const pc = powCards.find((c) => c.type === "custom:zlinky-power-card");
+      assert(pc && pc.power === hero.power && pc.load === `${P}ccasn` && pc.peak_today === `${P}smaxsn` && pc.peak_prev === `${P}smaxsn_1` && pc.pref_va === hero.pref_va && gen.hass.states[pc.voltage] && gen.hass.states[pc.current],
+        `v20 power view: power card on SINSTS, CCASN, both peaks, voltage and current (${JSON.stringify(pc)})`);
+      assert(powSecs[0].cards.includes(pc) && powSecs[0].cards[powSecs[0].cards.indexOf(pc) + 1].type === "markdown", "v20 power view: the power card opens 'En direct', with its caption");
+      assert(!powCards.some((c) => c.name === "Conso live (6 h)"), "v20 power view (single-phase): the 6 h Conso live graph gives way to the power card");
+      assert(powSecs.some((sec) => sec.column_span === 3 && sec.cards.length === 1 && sec.cards[0].type === "custom:zlinky-insights-card"), "v20 power view: the insights card on the full width");
+      const triCards = collectCards(genTri.viewConfigs.get("puissance"));
+      const pcTri = triCards.find((c) => c.type === "custom:zlinky-power-card");
+      assert(pcTri && !pcTri.voltage && !pcTri.current && triCards.some((c) => c.type === "custom:mini-graph-card" && /Conso live/.test(c.name || "")),
+        `v20 power view (three-phase): total power card, no single voltage, per-phase Conso live kept (${JSON.stringify(pcTri)})`);
+      assert(!collectCards(old.viewConfigs.get("puissance")).some((c) => c.type === "custom:zlinky-power-card") && collectCards(old.viewConfigs.get("puissance")).some((c) => c.name === "Conso live (6 h)"),
+        "v20 power view: own_cards false keeps the v1 view");
+      const M = 60e3;
+      const T = Date.UTC(2026, 11, 19, 12, 0, 10);
+      const rowsW = [0, 30, 60, 90, 300, 330].map((m, i) => ({ s: String([400, 500, 450, "unavailable", 800, 700][i]), lu: (T + m * M) / 1000 }));
+      const st = mod.powerSteps(rowsW, T + 15 * M, T + 400 * M);
+      assert(JSON.stringify(st) === JSON.stringify([{ t0: T + 15 * M, t1: T + 30 * M, v: 500 }, { t0: T + 30 * M, t1: T + 60 * M, v: 450 }, { t0: T + 300 * M, t1: T + 330 * M, v: 700 }]),
+        `v20 powerSteps: a value covers the period that ends with it; unreadable rows and long silences leave a hole (${JSON.stringify(st)})`);
+      assert(mod.powerStepAt(st, T + 45 * M) === 450 && mod.powerStepAt(st, T + 120 * M) === null && mod.powerStepAt(st, T + 30 * M) === 450 && mod.powerStepAt(null, T) === null,
+        "v20 powerStepAt: the step covering an instant");
+      assert(mod.powerSteps([], T, T + M).length === 0 && mod.powerSteps(null, T, T + M).length === 0, "v20 powerSteps: nothing from nothing");
+    }
   } catch (err) {
     failures.push(`unhandled error: ${err.stack || err}`);
   }

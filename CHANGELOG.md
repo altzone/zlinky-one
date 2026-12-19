@@ -3,6 +3,27 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.2] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- `zlinky-insights-card`, « À retenir » (vue d'ensemble et vue Puissance) : ce que les chiffres veulent dire.
+  - **Talon de veille** : la puissance que le logement consomme en permanence (niveau plancher de chaque journée sur 30 jours, médiane), en kWh et en € par an d'après le calendrier de votre tarif (8 h creuses par jour ; Tempo : 300 jours Bleus, 43 Blancs, 22 Rouges). Les journées où la mesure est restée figée ne comptent pas.
+  - **Abonnement** : adapté, serré (pic à 85 % ou plus), dépassé, ou surdimensionné. Un abonnement inférieur n'est suggéré qu'après une semaine de pics sous 80 % de celui-ci, et toujours « à confirmer sur un hiver complet ».
+  - **Tension** : plage relevée sur 10 jours face à la norme 207–253 V.
+  - **Jour Rouge Tempo** annoncé ou en cours : prix du kWh en heures pleines et rapport avec un jour Bleu.
+- `zlinky-power-card`, « Ma puissance » (vue Puissance) : puissance apparente sur 24 h, 3 jours ou 7 jours avec la puissance active mesurée par le compteur (demi-heure par demi-heure), pics du jour et de la veille en part de l'abonnement, tension et courant. La ligne de l'abonnement apparaît quand un pic s'en approche. En monophasé elle remplace le graphique « Conso live (6 h) » ; en triphasé celui-ci reste, pour ses courbes par phase.
+
+### Corrigé
+
+- Compteur muet : les cartes v1 affichent « — » au lieu de « unavailable » (tarif, contrat, identité, index), et le pourcentage des records n'est calculé que sur un nombre.
+- Courbe de charge au pas de 10, 15 ou 60 min : le pas est détecté et l'estimation des watts s'y adapte (elle supposait 30 min).
+- Contrat EJP : reconnu comme non pris en charge au lieu d'être traité en Heures Creuses.
+- Prix de l'énergie exprimé en c€/kWh ou €/MWh dans le tableau de bord Énergie : converti en €/kWh.
+- Une grille tarifaire datée dans le futur n'est plus appliquée tant qu'une autre est en vigueur.
+- Avant 6 h, la couleur Tempo « de demain » est libellée « Dès 6 h » : c'est bien elle qui s'applique à partir de 6 h le jour même.
+- « Dernière demi-heure mesurée » précise le jour quand la mesure n'est pas d'aujourd'hui.
+
 ## [2.0.0-beta.1] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté
