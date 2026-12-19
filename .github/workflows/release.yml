@@ -44,4 +44,7 @@ jobs:
         with:
           name: ${{ github.ref_name }}
           files: dist/zlinky-dashboard.js
+          # A tag with a suffix (v2.0.0-beta.1) is a pre-release: HACS only
+          # offers it to users who ask for beta versions.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
