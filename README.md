@@ -2,7 +2,9 @@
 
 > **Le tableau de bord Linky qui se configure tout seul.**
 
+<!-- ha-marketplace:exclude-start -->
 [![Home Assistant Marketplace](https://img.shields.io/badge/Home%20Assistant-Marketplace-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=altzone&repository=zlinky-one&category=plugin)
+<!-- ha-marketplace:exclude-end -->
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
 [![Validation](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml/badge.svg)](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml)
 
