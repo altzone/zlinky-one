@@ -2064,7 +2064,7 @@ for (const name of order) {
       cos.primary === `cos φ {% set s = states('${P}sinsts') | float(0) %}{{ '≈ ' ~ (((([1 - (${nStr} / s)**2, 0] | max) | sqrt) | round(2)) | replace('.', ',')) if s > ${nStr} else '—' }}`,
       `v14 e2: cos φ card after the watts caption, half width, model Jinja (${cos && cos.primary})`);
     assert(cos.secondary.startsWith("Facteur de puissance (estimé) · dernière demi-heure mesurée : 0,") &&
-      /\(\d\d h \d\d · \d+ W \/ \d+ VA\) · typique 3 j : 0,\d\d$/.test(cos.secondary),
+      /\((?:[^()·]+ )?\d\d h \d\d · \d+ W \/ \d+ VA\) · typique 3 j : 0,\d\d$/.test(cos.secondary),
       `v14 e2: static secondary = last slot + 3-day median (${cos.secondary})`);
     assert(cos.icon_color.includes("c >= 0.9") && cos.icon_color.includes("c >= 0.7") && cos.icon_color.includes("'grey'") && cos.card_mod,
       "v14 e2: informative colour ramp 0.9 / 0.7 / grey");
@@ -2367,7 +2367,7 @@ for (const name of order) {
     const s1En = S1of({ viewConfigs: new Map([["apercu", genEn.viewConfigs.get("apercu")]]) }) ??
       sectionsOf(genEn.viewConfigs.get("apercu")).find((s) => s.cards[0].heading === "My power");
     assert(s1En && s1En.cards[3].content.includes("non-active power ≈") && s1En.cards[4].secondary.startsWith("Power factor (estimated) · last measured half-hour: 0.") &&
-      /\(\d\d:\d\d · \d+ W \/ \d+ VA\) · typical over 3 d: 0\.\d\d$/.test(s1En.cards[4].secondary),
+      /\((?:[^()·]+ )?\d\d:\d\d · \d+ W \/ \d+ VA\) · typical over 3 d: 0\.\d\d$/.test(s1En.cards[4].secondary),
       `v14 en: English caption / cos φ secondary with dot decimals and hh:mm (${s1En && s1En.cards[4].secondary})`);
     const realEn = realOf(genEn, "My real power");
     assert(realEn && realEn.cards[1].title === "Real vs apparent power (24 h)" && realEn.cards[3].title === "Power factor (3 d)" && realEn.cards[5].title === "For curves in W" &&
@@ -2980,6 +2980,42 @@ for (const name of order) {
         sc("€/MWh") === 0.001 && sc("EUR/Wh") === 1000, "v20 priceUnitScale: cents, MWh and Wh are brought back to currency per kWh");
     }
 
+    // ── insights: standby load, contract fit, voltage, red days ──
+    {
+      const H = 3600e3;
+      const day0 = Date.UTC(2026, 11, 1);
+      const hours = (days, f) => Array.from({ length: days * 24 }, (_, i) => ({ start: day0 + i * H, mean: f(i % 24, Math.floor(i / 24)) }));
+      const sb = mod.standbyLoad(hours(10, (h) => (h < 6 ? 300 : 300 + 60 * h)), "UTC");
+      assert(sb && sb.days === 10 && sb.watts === 300 && Math.abs(sb.kwh_year - 2628) < 1e-9, `v20 standbyLoad: the daily floor, 300 W = 2 628 kWh a year (${JSON.stringify(sb)})`);
+      const odd = mod.standbyLoad(hours(10, (h, d) => (h === 3 && d === 4 ? 2 : h < 6 ? 300 : 900)), "UTC");
+      assert(odd.watts === 300, "v20 standbyLoad: one odd hour does not set the floor");
+      const frozen = mod.standbyLoad(hours(10, (h, d) => (d >= 2 && d <= 7 ? 512 : h < 6 ? 300 : 900)), "UTC");
+      assert(frozen.watts === 300 && frozen.days === 4, `v20 standbyLoad: days frozen at one value (measurement outage) are left out (${JSON.stringify(frozen)})`);
+      assert(mod.standbyLoad(hours(2, () => 300), "UTC") === null && mod.standbyLoad(null) === null && mod.standbyLoad(hours(10, (h) => (h < 12 ? 300 : null)), "UTC") === null,
+        "v20 standbyLoad: needs 3 full days");
+      const tp = { hc_bleu: 0.1296, hp_bleu: 0.1609, hc_blanc: 0.1486, hp_blanc: 0.1894, hc_rouge: 0.1568, hp_rouge: 0.7562 };
+      const flat = mod.flatLoadPrice("tempo", tp);
+      const want = (300 * (8 * 0.1296 + 16 * 0.1609) + 43 * (8 * 0.1486 + 16 * 0.1894) + 22 * (8 * 0.1568 + 16 * 0.7562)) / 24 / 365;
+      assert(Math.abs(flat - want) < 1e-12 && mod.flatLoadPrice("tempo", { ...tp, hp_blanc: undefined }) === null && Math.abs(mod.flatLoadPrice("hchp", { hc: 0.2, hp: 0.26 }) - 0.24) < 1e-12 &&
+        mod.flatLoadPrice("base", { base: 0.2516 }) === 0.2516 && mod.flatLoadPrice("hchp+", {}) === null, `v20 flatLoadPrice: the tariff calendar (${flat})`);
+      const dp = mod.dailyPeaks([{ s: "2090", lu: day0 / 1000 + 100 }, { s: "2090", lu: day0 / 1000 + 4000 }, { s: "3400", lu: day0 / 1000 + 86400 + 60 }, { s: "unknown", lu: day0 / 1000 + 90000 }, { s: "3400", lu: day0 / 1000 + 2 * 86400 + 5 }], "UTC");
+      assert(JSON.stringify(dp) === "[2090,3400,3400]", `v20 dailyPeaks: one peak per day, equal peaks on two days stay two (${JSON.stringify(dp)})`);
+      const fit = (list, pref, tariff) => mod.peakAdvice(list, pref, tariff);
+      assert(fit([2090, 3400, 3150], 6000, "tempo").verdict === "ok" && fit([2090, 3400], 6000, "tempo").pct === 57 && fit([5200], 6000, "tempo").verdict === "tight" && fit([6100, 300], 6000, "base").verdict === "over",
+        "v20 peakAdvice: ok, tight at 85 %, over at 100 %");
+      assert(fit([2000, 2100, 2200, 1900, 2300, 2400, 2000], 6000, "base").lower === 3 && fit([2000, 2100, 2200, 1900, 2300, 2400, 2000], 6000, "tempo").verdict === "ok" &&
+        fit([2000, 2100, 2200, 1900, 2300, 2400], 6000, "base").verdict === "ok" && fit([4000, 4100, 4200, 3900, 4300, 4700, 4000], 9000, "tempo").lower === 6 && fit([2500, 2400, 2300, 2200, 2100, 2000, 1900], 6000, "base").verdict === "ok",
+        "v20 peakAdvice: a lower contract needs a week of peaks under 80 % of it, and 6 kVA is the floor outside Base");
+      assert(fit([], 6000, "base") === null && fit([3000], null, "base") === null, "v20 peakAdvice: nothing without peaks or contract");
+      const vq = mod.voltageQuality([236, 238, 241, 239, 237, 240, "unknown", 0].map((x) => ({ s: String(x) })));
+      assert(vq.ok && vq.min === 236 && vq.max === 241 && vq.n === 6 && mod.voltageQuality([230, 231, 232].map((x) => ({ s: String(x) }))) === null &&
+        mod.voltageQuality([236, 238, 255, 239, 204, 240].map((x) => ({ s: String(x) }))).out === 2, "v20 voltageQuality: 207–253 V band, unreadable rows ignored");
+      const ta = mod.tempoAdvice({ today: "bleu", tomorrow: "rouge", hc: false }, tp);
+      assert(ta.when === "next" && ta.price === 0.7562 && Math.abs(ta.ratio - 0.7562 / 0.1609) < 1e-12 && mod.tempoAdvice({ today: "rouge", tomorrow: "blanc", hc: false }, tp).when === "now" &&
+        mod.tempoAdvice({ today: "rouge", tomorrow: "blanc", hc: true }, tp) === null && mod.tempoAdvice({ today: "bleu", tomorrow: "blanc", hc: false }, tp) === null && mod.tempoAdvice(null, tp) === null,
+        "v20 tempoAdvice: a red day announced or running in peak hours");
+    }
+
     // ── a silent meter shows "—", never "unavailable", "0 VA" or "0 %" (audit E7) ──
     {
       const realS = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
@@ -3012,7 +3048,10 @@ for (const name of order) {
     assert(mc && mc.stge === `${P}status_register` && mc.relais === `${P}relais` && mc.period === `${P}current_price` && gen.hass.states[mc.stge] && gen.hass.states[mc.relais],
       `v20 details view: meter card on the status register and the relays (${JSON.stringify(mc)})`);
     assert(hero.stge === `${P}status_register`, "v20 hero config: a Tempo meter also hands its status register to the hero");
-    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
+    const ic = ov.find((c) => c.type === "custom:zlinky-insights-card");
+    assert(ic && ic.load === `${P}ccasn` && ic.peak_prev === `${P}smaxsn_1` && ic.peak_today === `${P}smaxsn` && ic.pref_va === hero.pref_va && ic.tariff === "tempo" && ic.voltage && gen.hass.states[ic.voltage],
+      `v20 overview: insights card on the load curve, the peaks and the voltage (${JSON.stringify(ic)})`);
+    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
     // legacy path untouched
     const old = await generateAll({ ...real, config: { ...(real.config ?? {}), own_cards: false } });
     assert(!collectCards([...old.viewConfigs.values()]).some((c) => c.type.startsWith("custom:zlinky-")), "v20: own_cards false emits none of the new cards");

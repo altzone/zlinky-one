@@ -3461,7 +3461,14 @@ function fmtSlotTime(ctx, iso) {
   if (!Number.isFinite(d.getTime())) return "";
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return ctx.lang === "en" ? `${hh}:${mm}` : `${hh} h ${mm}`;
+  // The estimate is cached for 12 h: a slot that is not from today says so.
+  const now = new Date();
+  const dayOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const back = Math.round((dayOf(now) - dayOf(d)) / 864e5);
+  const day = back <= 0 ? ""
+    : back === 1 ? (ctx.lang === "en" ? "yesterday " : "hier ")
+    : `${d.toLocaleDateString(ctx.lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short" })} `;
+  return day + (ctx.lang === "en" ? `${hh}:${mm}` : `${hh} h ${mm}`);
 }
 
 /** Static secondary of the cos φ card, computed at generation from the
@@ -4477,6 +4484,8 @@ export class ZlinkyOverviewViewStrategy {
     return wrapView([
       { column_span: 3, cards: warnCards },
       { column_span: 3, cards: heroCard ? [heroCard, captionCard(ctx, wattsExplanation(ctx))] : [] },
+      // v2.0: what the figures mean (standby load, contract fit, voltage, red days)
+      { column_span: 3, cards: heroCard && insightsCardConfig(ctx) ? [insightsCardConfig(ctx)] : [] },
       { heading: t("head.live"), icon: "mdi:flash", badges: liveBadges, cards: liveCards },
       { heading: t("head.tariff"), icon: "mdi:tag-outline", badges: tariffBadges, cards: tariffCards },
       { heading: t("head.energy"), icon: "mdi:lightning-bolt", badges: energyBadges, cards: energyCards },
@@ -5067,7 +5076,7 @@ export const HERO_CARD_TAG = "zlinky-hero-card";
 export const HERO_BUCKETS = 288;
 const HERO_HOLD_MS = 16 * 60e3; // Zigbee2MQTT reports at least every 15 min // 24 h in 5-minute buckets
 /** Cards this module defines itself: always available, whatever is installed. */
-export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card"];
+export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card"];
 const HERO_WINDOW_MS = 24 * 3600e3;
 const HERO_REFRESH_MS = 120e3;
 
@@ -5090,6 +5099,7 @@ export const HERO_I18N = {
     cost_note: "hors abonnement",
     price_now: "Prix actuel",
     tomorrow: "Demain",
+    from_6h: "Dès 6 h",
     tomorrow_unknown: "pas encore annoncé",
     chart_title: "Puissance apparente sur 24 h",
     chart_sub: "pic par tranche de 5 min, en VA",
@@ -5128,6 +5138,7 @@ export const HERO_I18N = {
     m_index: "index {n}",
     m_tempo_today: "Tempo aujourd'hui",
     m_tempo_tomorrow: "Tempo demain",
+    m_tempo_from_6h: "Tempo dès 6 h",
     m_not_announced: "pas encore annoncé",
     m_tic: "Télé-information",
     m_tic_standard: "Mode standard",
@@ -5150,6 +5161,30 @@ export const HERO_I18N = {
     m_relay: "Relais {n}",
     m_physical: "contact physique",
     m_virtual: "virtuel",
+    i_title: "À retenir",
+    i_loading: "Lecture de l'historique…",
+    i_empty: "Pas encore assez d'historique pour en tirer quelque chose.",
+    i_standby: "Talon de veille : {w} W en permanence",
+    i_standby_detail: "Soit environ {kwh} kWh par an. C'est ce que le logement consomme quand rien n'est allumé (niveau plancher de chaque journée, médiane sur {days} jours).",
+    i_standby_detail_eur: "Soit environ {kwh} kWh et {eur} € par an. C'est ce que le logement consomme quand rien n'est allumé (niveau plancher de chaque journée, médiane sur {days} jours).",
+    i_fit_ok: "Abonnement {kva} kVA adapté",
+    i_fit_ok_detail: "Pic le plus haut : {va} VA, soit {pct} % de l'abonnement, sur {days} jours observés.",
+    i_fit_tight: "Abonnement {kva} kVA serré",
+    i_fit_tight_detail: "Un pic a atteint {va} VA, soit {pct} % de l'abonnement, sur {days} jours observés. Évitez de lancer plusieurs gros appareils en même temps.",
+    i_fit_over: "Puissance souscrite dépassée",
+    i_fit_over_detail: "Un pic a atteint {va} VA, soit {pct} % de votre abonnement {kva} kVA. Le compteur coupe si le dépassement dure.",
+    i_fit_lower: "Un abonnement de {lower} kVA pourrait suffire",
+    i_fit_lower_detail: "Pic le plus haut : {va} VA sur {days} jours observés, pour un abonnement de {kva} kVA. À confirmer sur un hiver complet avant de changer.",
+    i_volt_ok: "Tension normale : {min} à {max} V",
+    i_volt_ok_detail: "Sur les 10 derniers jours. La norme admet 207 à 253 V (230 V ± 10 %).",
+    i_volt_out: "Tension hors norme : {min} à {max} V",
+    i_volt_out_detail: "{out} relevés sur {n} sortent de la plage 207 à 253 V sur les 10 derniers jours. Si cela se répète, signalez-le à Enedis.",
+    i_red_next: "Demain : jour Rouge",
+    i_red_from_6h: "Jour Rouge dès 6 h",
+    i_red_now: "Jour Rouge en cours",
+    i_red_detail: "En heures pleines (6 h à 22 h), le kWh coûte {price} €, soit {ratio} fois le prix d'un jour Bleu.",
+    i_red_plain: "En heures pleines (6 h à 22 h), le kWh est au prix le plus élevé de l'année.",
+    i_red_tip: "Décalez lessive, four et recharge hors de cette plage.",
     e_title: "Ma consommation",
     e_yesterday: "Hier",
     e_month: "Ce mois-ci",
@@ -5192,6 +5227,7 @@ export const HERO_I18N = {
     cost_note: "excluding standing charge",
     price_now: "Current price",
     tomorrow: "Tomorrow",
+    from_6h: "From 6 am",
     tomorrow_unknown: "not announced yet",
     chart_title: "Apparent power over 24 h",
     chart_sub: "peak per 5-minute slot, in VA",
@@ -5230,6 +5266,7 @@ export const HERO_I18N = {
     m_index: "index {n}",
     m_tempo_today: "Tempo today",
     m_tempo_tomorrow: "Tempo tomorrow",
+    m_tempo_from_6h: "Tempo from 6 am",
     m_not_announced: "not announced yet",
     m_tic: "Customer tele-information",
     m_tic_standard: "Standard mode",
@@ -5252,6 +5289,30 @@ export const HERO_I18N = {
     m_relay: "Relay {n}",
     m_physical: "physical contact",
     m_virtual: "virtual",
+    i_title: "Worth knowing",
+    i_loading: "Reading the history…",
+    i_empty: "Not enough history yet to say anything.",
+    i_standby: "Standby load: {w} W around the clock",
+    i_standby_detail: "About {kwh} kWh a year. This is what the home draws when nothing is on (each day's floor level, median over {days} days).",
+    i_standby_detail_eur: "About {kwh} kWh and €{eur} a year. This is what the home draws when nothing is on (each day's floor level, median over {days} days).",
+    i_fit_ok: "The {kva} kVA contract fits",
+    i_fit_ok_detail: "Highest peak: {va} VA, {pct} % of the contract, over {days} observed days.",
+    i_fit_tight: "The {kva} kVA contract is tight",
+    i_fit_tight_detail: "A peak reached {va} VA, {pct} % of the contract, over {days} observed days. Avoid running several large appliances at once.",
+    i_fit_over: "Contracted power exceeded",
+    i_fit_over_detail: "A peak reached {va} VA, {pct} % of your {kva} kVA contract. The meter cuts the supply if this lasts.",
+    i_fit_lower: "A {lower} kVA contract could be enough",
+    i_fit_lower_detail: "Highest peak: {va} VA over {days} observed days, for a {kva} kVA contract. Confirm over a full winter before changing.",
+    i_volt_ok: "Normal voltage: {min} to {max} V",
+    i_volt_ok_detail: "Over the last 10 days. The standard allows 207 to 253 V (230 V ± 10 %).",
+    i_volt_out: "Voltage out of range: {min} to {max} V",
+    i_volt_out_detail: "{out} readings out of {n} left the 207 to 253 V range over the last 10 days. If it keeps happening, report it to Enedis.",
+    i_red_next: "Tomorrow: Red day",
+    i_red_from_6h: "Red day from 6 am",
+    i_red_now: "Red day in progress",
+    i_red_detail: "In peak hours (6 am to 10 pm) a kWh costs €{price}, {ratio} times the price of a Blue day.",
+    i_red_plain: "In peak hours (6 am to 10 pm) the kWh is at its highest price of the year.",
+    i_red_tip: "Move laundry, oven and charging out of that window.",
     e_title: "My consumption",
     e_yesterday: "Yesterday",
     e_month: "This month",
@@ -5718,6 +5779,139 @@ export function meterCardConfig(ctx) {
   return card;
 }
 
+/* ── insights card: pure helpers ──────────────────────────────────────────
+ * Four things worth knowing that the raw figures do not say by themselves:
+ * the standby load and what it costs, whether the contract fits the peaks,
+ * the quality of the voltage, and what a Tempo red day changes. */
+
+export const INSIGHTS_CARD_TAG = "zlinky-insights-card";
+export const KVA_STEPS = [3, 6, 9, 12, 15, 18, 24, 30, 36];
+
+/** Standby load ("talon"): for each full day, the level the hourly means do
+ *  not go below (their 10th percentile — one odd hour cannot set it), then
+ *  the median of the days. `rows` are hourly statistics `{start, mean}` (W).
+ *  null with fewer than 3 full days. */
+export function standbyLoad(rows, timeZone) {
+  const byDay = new Map();
+  for (const r of rows || []) {
+    const v = heroNum(r && r.mean);
+    const ts = Number(r && r.start);
+    if (v === null || !(v > 0) || !Number.isFinite(ts)) continue;
+    const ymd = energyYmd(ts, timeZone);
+    const day = `${ymd.ym}-${ymd.day}`;
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(v);
+  }
+  const floors = [];
+  for (const vals of byDay.values()) {
+    if (vals.length < 20) continue;
+    vals.sort((a, b) => a - b);
+    // a day as flat as a ruler is a frozen sensor (measurement outage), not a load
+    if (vals[vals.length - 1] - vals[0] < 0.02 * vals[vals.length - 1]) continue;
+    const pos = (vals.length - 1) * 0.1;
+    const lo = Math.floor(pos);
+    floors.push(vals[lo] + (vals[Math.ceil(pos)] - vals[lo]) * (pos - lo));
+  }
+  if (floors.length < 3) return null;
+  const watts = energyMedian(floors);
+  return { watts, days: floors.length, kwh_year: (watts * 8760) / 1000 };
+}
+
+/** Mean kWh price of a load that never stops, from the tariff's own
+ *  calendar: 8 off-peak hours a day, and for Tempo 300 blue, 43 white and
+ *  22 red days a year. null when a price is missing. */
+export function flatLoadPrice(tariff, prices) {
+  const p = (k) => {
+    const v = heroNum(prices && prices[k]);
+    return v !== null && v > 0 ? v : null;
+  };
+  const day = (hc, hp) => (hc === null || hp === null ? null : (8 * hc + 16 * hp) / 24);
+  if (tariff === "tempo") {
+    let sum = 0;
+    for (const [c, n] of [["bleu", 300], ["blanc", 43], ["rouge", 22]]) {
+      const d = day(p(`hc_${c}`), p(`hp_${c}`));
+      if (d === null) return null;
+      sum += n * d;
+    }
+    return sum / 365;
+  }
+  if (tariff === "hchp") return day(p("hc"), p("hp"));
+  return p("base");
+}
+
+/** One peak per local day from the history of "yesterday's maximum"
+ *  (SMAXSN-1): the last value seen each day. */
+export function dailyPeaks(rows, timeZone) {
+  const byDay = new Map();
+  for (const r of rows || []) {
+    const v = heroNum(r && r.s);
+    const ts = Number(r && (r.lu ?? r.lc)) * 1000;
+    if (v === null || !(v > 0) || !Number.isFinite(ts)) continue;
+    const ymd = energyYmd(ts, timeZone);
+    byDay.set(`${ymd.ym}-${ymd.day}`, v);
+  }
+  return [...byDay.values()];
+}
+
+/** Does the contract fit the peaks? `verdict`: "over" (a peak above the
+ *  contract), "tight" (≥ 85 %), "lower" (a week or more of peaks that fit
+ *  80 % of the next contract down — 6 kVA is the floor outside Base), "ok". */
+export function peakAdvice(peaks, prefVA, tariff) {
+  const vals = (peaks || []).map(heroNum).filter((v) => v !== null && v > 0);
+  const pref = heroNum(prefVA);
+  if (!vals.length || pref === null || !(pref > 0)) return null;
+  const max = Math.max(...vals);
+  const kva = pref / 1000;
+  const floor = tariff === "base" ? 3 : 6;
+  const lower = [...KVA_STEPS].reverse().find((s) => s < kva && s >= floor) ?? null;
+  let verdict = "ok";
+  if (max >= pref) verdict = "over";
+  else if (max >= 0.85 * pref) verdict = "tight";
+  else if (lower !== null && vals.length >= 7 && max <= 0.8 * lower * 1000) verdict = "lower";
+  return { max, pct: Math.round((100 * max) / pref), days: vals.length, verdict, lower: verdict === "lower" ? lower : null };
+}
+
+/** Voltage against the 230 V ± 10 % band of EN 50160. `rows` are history
+ *  rows `{s}`; null with fewer than 6 readings. */
+export function voltageQuality(rows) {
+  const vals = (rows || []).map((r) => heroNum(r && r.s)).filter((v) => v !== null && v > 100 && v < 300);
+  if (vals.length < 6) return null;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const out = vals.filter((v) => v < 207 || v > 253).length;
+  return { min, max, out, n: vals.length, ok: out === 0 };
+}
+
+/** What a Tempo red day changes: `{when: "now" | "next", price, ratio}` —
+ *  `ratio` against the blue peak price — or null when no red day is running
+ *  or announced. `period` is the result of heroPeriod. */
+export function tempoAdvice(period, prices) {
+  if (!period) return null;
+  const when = period.tomorrow === "rouge" ? "next" : period.today === "rouge" && !period.hc ? "now" : null;
+  if (!when) return null;
+  const price = heroNum(prices && prices.hp_rouge);
+  const blue = heroNum(prices && prices.hp_bleu);
+  return { when, price, ratio: price !== null && blue !== null && blue > 0 ? price / blue : null };
+}
+
+/** Card config from the strategy context; null when the meter exposes none
+ *  of the sources. */
+export function insightsCardConfig(ctx) {
+  const d = ctx.discovery;
+  const m = d.map || {};
+  const hero = heroCardConfig(ctx);
+  const voltage = m.average_rms_voltage_meas_period ?? m.rms_voltage ?? null;
+  if (!hero || (!m.active_power && !m.drawn_v_a_max_n1 && !m.active_power_max && !voltage)) return null;
+  const card = { type: `custom:${INSIGHTS_CARD_TAG}`, lang: ctx.lang, tariff: hero.tariff, grid_options: { columns: "full" } };
+  if (m.active_power) card.load = m.active_power;
+  if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
+  if (m.active_power_max) card.peak_today = m.active_power_max;
+  if (voltage) card.voltage = voltage;
+  for (const k of ["pref_va", "prices", "period", "stge", "tempo"]) if (hero[k] !== undefined) card[k] = hero[k];
+  return card;
+}
+
+
 const HERO_CSS = `
 :host {
   display: block;
@@ -5982,7 +6176,9 @@ function defineZlinkyCards() {
       const tempo = cfg.tempo || {};
       const hcChange = tempo.hc_change ? Date.parse(st(tempo.hc_change) || "") : NaN;
       const dark = !!(hass.themes && hass.themes.darkMode);
-      const sig = JSON.stringify([s, watts, period, today, hcChange, dark]);
+      // a Tempo day runs from 06:00 to 06:00: before 6, the "next colour" starts this morning
+      const early = new Date().getHours() < 6;
+      const sig = JSON.stringify([s, watts, period, today, hcChange, dark, early]);
       if (sig === this._sig) return;
       this._sig = sig;
 
@@ -6044,6 +6240,7 @@ function defineZlinkyCards() {
       el.nPrice.textContent = period.key && period.key !== "base" ? short.join(" ") : "";
       el.nEnergy.textContent = t("since_midnight");
       el.tTomorrow.hidden = !(tempo.tomorrow || cfg.stge);
+      el.lTomorrow.textContent = t(early ? "from_6h" : "tomorrow");
       el.dTomorrow.dataset.c = period.tomorrow || "";
       el.dTomorrow.hidden = !period.tomorrow;
       el.vTomorrow.textContent = period.tomorrow ? t(period.tomorrow) : "—";
@@ -6890,7 +7087,7 @@ ha-card { background-image: none; }
       const rawRelais = this._state(cfg.relais);
       const period = this._state(cfg.period);
       const dark = !!(hass.themes && hass.themes.darkMode);
-      const sig = JSON.stringify([rawStge, rawRelais, period, dark]);
+      const sig = JSON.stringify([rawStge, rawRelais, period, dark, new Date().getHours() < 6]);
       if (sig === this._sig) return;
       this._sig = sig;
       this.toggleAttribute("dark", dark);
@@ -6946,7 +7143,7 @@ ha-card { background-image: none; }
         fact(t("m_distributor"), t("m_index", { n: d.distributor_index }));
         if (cfg.tariff === "tempo" || d.tempo_today || d.tempo_tomorrow) {
           fact(t("m_tempo_today"), d.tempo_today ? t(d.tempo_today) : t("m_not_announced"), d.tempo_today);
-          fact(t("m_tempo_tomorrow"), d.tempo_tomorrow ? t(d.tempo_tomorrow) : t("m_not_announced"), d.tempo_tomorrow);
+          fact(t(new Date().getHours() < 6 ? "m_tempo_from_6h" : "m_tempo_tomorrow"), d.tempo_tomorrow ? t(d.tempo_tomorrow) : t("m_not_announced"), d.tempo_tomorrow);
         }
         fact(t("m_tic"), t(d.tic_standard ? "m_tic_standard" : "m_tic_historic"));
         fact(t("m_clock"), t(d.clock_degraded ? "m_clock_bad" : "m_clock_ok"));
@@ -6980,6 +7177,211 @@ ha-card { background-image: none; }
   }
 
   if (!customElements.get(METER_CARD_TAG)) customElements.define(METER_CARD_TAG, ZlinkyMeterCard);
+
+  const INSIGHTS_CSS = `
+ha-card { background-image: none; }
+.head h3 { margin: 0; font-size: 16px; font-weight: 500; }
+.rows { display: grid; gap: 8px; margin-top: 12px; }
+@container (min-width: 760px) { .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 0; margin: 0; width: 100%;
+  text-align: left; font: inherit; color: inherit; cursor: pointer; background: color-mix(in srgb, var(--zl-ink) 5%, transparent); }
+.row:focus-visible { outline: 2px solid var(--zl-series); outline-offset: 2px; }
+.row .ico { margin-top: 2px; }
+.row .t { font-size: 15px; font-weight: 500; }
+.row .d { font-size: 13px; color: var(--zl-ink2); margin-top: 3px; }
+.empty { margin-top: 12px; font-size: 13px; color: var(--zl-ink2); }
+`;
+
+  class ZlinkyInsightsCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._cfg = null;
+      this._hass = null;
+      this._sig = "";
+      this._data = null;
+      this._loadedAt = 0;
+      this._loading = false;
+      this._timer = null;
+    }
+
+    static getStubConfig() {
+      return { load: "sensor.linky_active_power", peak_prev: "sensor.linky_drawn_v_a_max_n1", voltage: "sensor.linky_rms_voltage", pref_va: 6000, tariff: "base" };
+    }
+
+    setConfig(config) {
+      if (!config || !["load", "peak_prev", "peak_today", "voltage"].some((k) => typeof config[k] === "string")) {
+        throw new Error("zlinky-insights-card: at least one of `load`, `peak_prev`, `peak_today`, `voltage` must be an entity id");
+      }
+      this._cfg = { ...config };
+      this._lang = config.lang === "en" ? "en" : "fr";
+      this._t = heroT(this._lang);
+      this._sig = "";
+      this._loadedAt = 0;
+      if (this._hass) this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._cfg) return;
+      this._render();
+      if (Date.now() - this._loadedAt > 30 * 60e3) this._load();
+    }
+
+    connectedCallback() {
+      this._timer = setInterval(() => this._load(), 30 * 60e3);
+      this._load();
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+      this._timer = null;
+    }
+
+    getCardSize() {
+      return 4;
+    }
+
+    getGridOptions() {
+      return { columns: "full", min_columns: 6 };
+    }
+
+    _state(eid) {
+      const s = eid && this._hass ? this._hass.states[eid] : null;
+      return s ? s.state : null;
+    }
+
+    _moreInfo(entityId) {
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+    }
+
+    _n(v, digits = 0) {
+      return new Intl.NumberFormat(this._lang === "en" ? "en-GB" : "fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    }
+
+    async _load() {
+      const { _hass: hass, _cfg: cfg } = this;
+      if (!hass || !cfg || this._loading || !this.isConnected) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - this._loadedAt < 60e3) return;
+      this._loading = true;
+      const now = Date.now();
+      const data = { load: null, history: {} };
+      try {
+        if (cfg.load) {
+          const stats = await hass.callWS({
+            type: "recorder/statistics_during_period",
+            start_time: new Date(now - 30 * 864e5).toISOString(),
+            end_time: new Date(now).toISOString(),
+            statistic_ids: [cfg.load],
+            period: "hour",
+            types: ["mean"],
+          });
+          data.load = (stats && stats[cfg.load]) || [];
+        }
+      } catch (err) {
+        data.load = null;
+      }
+      try {
+        const ids = [cfg.peak_prev, cfg.voltage].filter(Boolean);
+        if (ids.length) {
+          data.history = (await hass.callWS({
+            type: "history/history_during_period",
+            start_time: new Date(now - 10 * 864e5).toISOString(),
+            end_time: new Date(now).toISOString(),
+            entity_ids: ids,
+            minimal_response: true,
+            no_attributes: true,
+            significant_changes_only: false,
+          })) || {};
+        }
+      } catch (err) {
+        data.history = {};
+      }
+      this._data = data;
+      this._loadedAt = Date.now();
+      this._loading = false;
+      this._sig = "";
+      this._render();
+    }
+
+    /** The insights, in reading order: `{level, title, detail, entity}`. */
+    _insights() {
+      const { _cfg: cfg, _t: t, _hass: hass, _data: data } = this;
+      const tz = hass.config && hass.config.time_zone;
+      const out = [];
+      const red = cfg.tariff === "tempo" ? tempoAdvice(heroPeriod(cfg, (eid) => this._state(eid)), cfg.prices) : null;
+      if (red) {
+        const early = new Date().getHours() < 6;
+        const title = t(red.when === "now" ? "i_red_now" : early ? "i_red_from_6h" : "i_red_next");
+        let detail = t("i_red_plain");
+        if (red.price !== null && red.ratio !== null) detail = t("i_red_detail", { price: this._n(red.price, 4), ratio: this._n(red.ratio, 1) });
+        out.push({ level: "warn", title, detail: `${detail} ${t("i_red_tip")}`, entity: cfg.stge || cfg.period });
+      }
+      const standby = data && data.load ? standbyLoad(data.load, tz) : null;
+      if (standby) {
+        const price = flatLoadPrice(cfg.tariff, cfg.prices);
+        const kwh = this._n(Math.round(standby.kwh_year / 10) * 10);
+        const detail = price === null
+          ? t("i_standby_detail", { kwh, days: standby.days })
+          : t("i_standby_detail_eur", { kwh, eur: this._n(Math.round((standby.kwh_year * price) / 10) * 10), days: standby.days });
+        out.push({ level: "none", title: t("i_standby", { w: this._n(Math.round(standby.watts / 10) * 10) }), detail, entity: cfg.load });
+      }
+      const peaks = data && data.history && cfg.peak_prev ? dailyPeaks(data.history[cfg.peak_prev], tz) : [];
+      const today = heroNum(this._state(cfg.peak_today));
+      if (today !== null && today > 0) peaks.push(today);
+      const fit = peakAdvice(peaks, cfg.pref_va, cfg.tariff);
+      if (fit) {
+        const kva = this._n(cfg.pref_va / 1000, cfg.pref_va % 1000 ? 1 : 0);
+        const vars = { kva, va: this._n(Math.round(fit.max)), pct: fit.pct, days: fit.days, lower: fit.lower };
+        const level = fit.verdict === "over" ? "crit" : fit.verdict === "tight" ? "warn" : fit.verdict === "lower" ? "none" : "good";
+        out.push({ level, title: t(`i_fit_${fit.verdict}`, vars), detail: t(`i_fit_${fit.verdict}_detail`, vars), entity: cfg.peak_prev || cfg.peak_today });
+      }
+      const volt = data && data.history && cfg.voltage ? voltageQuality(data.history[cfg.voltage]) : null;
+      if (volt) {
+        const vars = { min: this._n(Math.round(volt.min)), max: this._n(Math.round(volt.max)), out: volt.out, n: volt.n };
+        out.push({ level: volt.ok ? "good" : "warn", title: t(volt.ok ? "i_volt_ok" : "i_volt_out", vars), detail: t(volt.ok ? "i_volt_ok_detail" : "i_volt_out_detail", vars), entity: cfg.voltage });
+      }
+      return out;
+    }
+
+    _render() {
+      const { _cfg: cfg, _t: t, _hass: hass } = this;
+      const dark = !!(hass.themes && hass.themes.darkMode);
+      const list = this._insights();
+      const sig = JSON.stringify([list, dark, !!this._data]);
+      if (sig === this._sig) return;
+      this._sig = sig;
+      this.toggleAttribute("dark", dark);
+      const root = this.shadowRoot;
+      root.innerHTML = `<style>${HERO_CSS}${METER_CSS}${INSIGHTS_CSS}</style><ha-card><div class="wrap">
+        <div class="head"><h3></h3></div><div class="rows" id="rows"></div><div class="empty" id="empty" hidden></div>
+      </div></ha-card>`;
+      root.querySelector("h3").textContent = t("i_title");
+      const rows = root.getElementById("rows");
+      for (const it of list) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "row";
+        const ico = document.createElement("span");
+        ico.className = "ico";
+        ico.dataset.l = it.level;
+        ico.textContent = it.level === "good" ? "✓" : it.level === "none" ? "i" : "!";
+        const txt = document.createElement("span");
+        txt.append(Object.assign(document.createElement("div"), { className: "t", textContent: it.title }),
+          Object.assign(document.createElement("div"), { className: "d", textContent: it.detail }));
+        b.append(ico, txt);
+        b.addEventListener("click", () => this._moreInfo(it.entity));
+        rows.append(b);
+      }
+      const empty = root.getElementById("empty");
+      empty.hidden = list.length > 0;
+      empty.textContent = t(this._data ? "i_empty" : "i_loading");
+    }
+  }
+
+  if (!customElements.get(INSIGHTS_CARD_TAG)) customElements.define(INSIGHTS_CARD_TAG, ZlinkyInsightsCard);
   if (typeof window !== "undefined") {
     window.customCards = window.customCards || [];
     if (!window.customCards.some((c) => c.type === HERO_CARD_TAG)) {
@@ -6987,6 +7389,13 @@ ha-card { background-image: none; }
         type: HERO_CARD_TAG,
         name: "ZLinky One — Puissance",
         description: "Puissance instantanée, période tarifaire, coût du jour et courbe 24 h du compteur Linky.",
+      });
+    }
+    if (!window.customCards.some((c) => c.type === INSIGHTS_CARD_TAG)) {
+      window.customCards.push({
+        type: INSIGHTS_CARD_TAG,
+        name: "ZLinky One — À retenir",
+        description: "Talon de veille et son coût annuel, abonnement adapté ou non aux pics, qualité de la tension, jours Rouges Tempo.",
       });
     }
     if (!window.customCards.some((c) => c.type === METER_CARD_TAG)) {

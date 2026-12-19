@@ -56,6 +56,7 @@ const states = {
   // status register: a normal blue day / a red day above the contract with two relays closed
   [E("stge")]: state(scene === "rouge" ? "0B3AD480" : "013AC401"),
   [E("relais")]: state(scene === "rouge" ? 5 : 0),
+  [E("smaxsn")]: state(scene === "rouge" ? 5648 : 2580, { unit_of_measurement: "VA" }),
   "sensor.rte_tempo_couleur_actuelle": state(scene === "rouge" ? "Rouge" : "Bleu"),
   "sensor.rte_tempo_prochaine_couleur": state(scene === "rouge" ? "Blanc" : "Bleu"),
   "binary_sensor.rte_tempo_heures_creuses": state("off"),
@@ -85,6 +86,12 @@ const hass = {
           const lu = (t0 + i * step) / 1000;
           return [{ s: String(Math.round(mx * boost)), lu: lu + 10 }, { s: String(Math.round(Math.max(0, 2 * mean - mx) * boost)), lu: lu + 150 }];
         });
+      } else if (eid === E("smaxsn_1")) {
+        // daily peaks seen on the real meter (17 to 19 Dec), padded with plausible earlier days
+        const peaks = scene === "rouge" ? [4100, 3900, 5200, 4700, 5400, 4300, 5100, 4800] : [2650, 2980, 2420, 3310, 2870, 2090, 3400, 3150];
+        out[eid] = peaks.map((v, i) => ({ s: String(v), lu: (t1 - (peaks.length - 1 - i) * 864e5) / 1000 - 3600 }));
+      } else if (eid === E("umoy1")) {
+        out[eid] = Array.from({ length: 240 }, (_, i) => ({ s: String(236 + ((i * 7) % 6) + (scene === "rouge" && i % 97 === 0 ? 19 : 0)), lu: (t1 - (240 - i) * 3600e3) / 1000 }));
       } else {
         const key = eid.replace("sensor.linky_", "");
         out[eid] = [{ s: String(start[key]), lu: t0 / 1000 }];
@@ -97,6 +104,22 @@ const hass = {
 // Daily / hourly statistics replayed so that the last day is today.
 function statistics(msg) {
   if (scene === "nohist") return {};
+  if (msg.statistic_ids.includes(E("ccasn"))) {
+    // 30 days of hourly load: the real 24 h profile (5-minute means, VA) scaled to watts and replayed
+    const perHour = Array.from({ length: 24 }, (_, h) => {
+      const part = SNAPSHOT.mean.slice(h * 12, h * 12 + 12).filter((v) => v !== null);
+      return part.length ? 0.72 * (part.reduce((a, b) => a + b, 0) / part.length) : null;
+    });
+    const end = Date.parse(msg.end_time);
+    const first = new Date(end - 30 * 864e5);
+    first.setMinutes(0, 0, 0);
+    const rows = [];
+    for (let ts = first.getTime(); ts < end; ts += 3600e3) {
+      const v = perHour[(new Date(ts).getHours() + 24 - new Date(Date.now() - 864e5).getHours()) % 24];
+      if (v !== null) rows.push({ start: ts, mean: v * (1 + 0.05 * Math.sin(ts / 864e5)) });
+    }
+    return { [E("ccasn")]: rows };
+  }
   if (msg.period === "5minute") {
     // the hero's midnight baseline: the last 5-minute state before midnight
     const out = {};
@@ -149,6 +172,8 @@ const energyConfig = scene === "base"
 const meterConfig = { type: "custom:zlinky-meter-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo",
   stge: E("stge"), relais: E("relais"), period: E("ltarf") };
 if (q.get("rte") === "0") { delete tempoConfig.tempo; tempoConfig.stge = E("stge"); }
+const insightsConfig = { type: "custom:zlinky-insights-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo", pref_va: 6000,
+  load: E("ccasn"), peak_prev: E("smaxsn_1"), peak_today: E("smaxsn"), voltage: E("umoy1"), prices: tempoConfig.prices, period: E("ltarf"), stge: E("stge") };
 const which = q.get("card");
 if (scene === "base") { states[E("east")] = state(20596.395, { unit_of_measurement: "kWh" }); start.east = 20588.435; }
 
@@ -160,7 +185,7 @@ for (const w of widths) {
   col.style.width = `${w}px`;
   col.innerHTML = `<h2>${w} px</h2>`;
   stage.append(col);
-  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig]]) {
+  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig]]) {
     if (which && !tag.includes(which)) continue;
     const card = document.createElement(tag);
     card.setConfig(conf);
