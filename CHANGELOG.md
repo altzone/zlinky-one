@@ -3,6 +3,34 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0] — 2026-12-19 — « Cartes maison »
+
+Première version stable de la série 2.0. Elle réunit les pré-versions beta.1 à beta.11, détaillées plus bas ; rien ne change dans le code depuis la beta.11.
+
+### Ajouté
+
+- **Sept cartes maison** : vue d'ensemble, « À retenir », puissance, énergie, comparateur d'options, état du compteur et, en triphasé, « Mes phases » sont dessinées par ZLinky One. Aucune carte tierce à installer, thème clair ou sombre suivi, mise en page adaptée au téléphone. `own_cards: false` rend l'assemblage de la v1.
+- **Comparateur d'options** : ce que votre consommation réelle coûte en option Base, Heures creuses et Tempo au tarif réglementé, abonnement compris.
+- **Relais du Linky en clair** : usage recommandé par la CRE, état, et ce que chaque relais fait chez vous d'après l'historique ; option `relay_names`.
+- **Triphasé** : pics et abonnement jugés sur la puissance totale, tension suivie sur les trois phases, et carte « Mes phases » (score d'équilibre, répartition de la charge en ce moment et sur 7 jours, chaque phase face à un tiers de l'abonnement, conseil de rééquilibrage).
+- **Producteurs** : injection vers le réseau affichée, talon de veille lu la nuit.
+- **Sept modèles d'automatisation** (blueprints) : suivre un relais, heures creuses, jour Tempo, puissance souscrite, événements du compteur, compteur muet, déséquilibre des phases.
+- **Couleurs Tempo lues dans le compteur**, sans intégration RTE.
+- **README** : captures d'écran des cartes, installation en un clic par le Marketplace de Home Assistant (2026.11) ou par HACS.
+
+### Modifié
+
+- **Watts estimés** : ils suivent la courbe VA → W relevée sur votre installation au lieu d'une puissance non active constante.
+- **Grille tarifaire** : la mise à jour hebdomadaire lit les données ouvertes de la CRE.
+
+### Corrigé
+
+- Audit complet des calculs : ordre des index heures creuses / heures pleines lu dans le compteur, jours de changement d'heure, cycle Tempo des années bissextiles, périodes sans prix nommées au lieu d'être comptées à 0 €, « depuis minuit » fiable, et les autres points listés dans les pré-versions.
+
+### À savoir
+
+- Le triphasé et le mode producteur sont vérifiés sur des données de démonstration et par les tests du dépôt, pas encore sur un compteur réel : les retours sont bienvenus dans les tickets du dépôt.
+
 ## [2.0.0-beta.11] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté

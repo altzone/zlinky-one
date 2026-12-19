@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.11";
+export const VERSION = "2.0.0";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
