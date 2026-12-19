@@ -13,6 +13,10 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// `python3` is a Microsoft Store stub on Windows; PYTHON overrides either default.
+const PYTHON = (typeof process !== "undefined" && process.env && process.env.PYTHON) ||
+  (typeof process !== "undefined" && process.platform === "win32" ? "python" : "python3");
+
 /* ── customElements / window shim (BEFORE the module import) ─────────────── */
 const registry = new Map();
 globalThis.customElements = {
@@ -286,7 +290,9 @@ async function generateAllInner(fixture) {
   // whenDefined never resolves, so absent deps otherwise cost the full
   // 2500 ms bounded wait per fixture); fixtures may still override it.
   const dash = await mod.ZlinkyDashboardStrategy.generate(
-    { type: "custom:zlinky", dep_wait_ms: 50, ...(fixture.config ?? {}) }, hass);
+    // v2.0: `own_cards: false` keeps every pre-2.0 assertion on the v1
+    // assembly of third-party cards; the v2 block opts back in per fixture.
+    { type: "custom:zlinky", dep_wait_ms: 50, own_cards: false, ...(fixture.config ?? {}) }, hass);
   const viewConfigs = new Map();
   for (const view of dash.views) {
     if (view.strategy) {
@@ -340,7 +346,8 @@ function commonAssertions(name, fixture, gen) {
   for (const card of allCards) {
     if (card.type.startsWith("custom:")) {
       assert(
-        customElements.get(card.type.slice("custom:".length)),
+        customElements.get(card.type.slice("custom:".length)) ||
+          (mod.OWN_CARD_TAGS ?? []).includes(card.type.slice("custom:".length)), // v2.0: the module ships these itself
         `${name}: emitted ${card.type} but the element is not defined`
       );
     }
@@ -1864,16 +1871,17 @@ for (const name of order) {
   const withHistory = (fx, history, cfg = {}) => {
     const f = structuredClone(fx);
     f.history = history;
-    f.config = { ...(f.config ?? {}), ...cfg };
+    // the v1.4 assertions below describe the constant-N formulas
+    f.config = { watts_curve: false, ...(f.config ?? {}), ...cfg };
     return f;
   };
   const S1of = (gen) => sectionsOf(gen.viewConfigs.get("apercu")).find((s) => s.cards[0].heading === "Ma puissance");
   const realOf = (gen, h = "Ma puissance réelle") => sectionsOf(gen.viewConfigs.get("puissance")).find((s) => s.cards[0].heading === h);
   const hasPy = (() => {
-    try { return spawnSync("python3", ["-c", "import jinja2"], { encoding: "utf8" }).status === 0; } catch (e) { return false; }
+    try { return spawnSync(PYTHON, ["-c", "import jinja2"], { encoding: "utf8" }).status === 0; } catch (e) { return false; }
   })();
   const renderJinja = (template, states) => {
-    const r = spawnSync("python3", [join(here, "jinja-render.py")], { input: JSON.stringify({ template, states }), encoding: "utf8" });
+    const r = spawnSync(PYTHON, [join(here, "jinja-render.py")], { input: JSON.stringify({ template, states }), encoding: "utf8" });
     if (r.status !== 0) throw new Error(`jinja-render.py failed: ${r.stderr}`);
     return r.stdout;
   };
@@ -2005,6 +2013,22 @@ for (const name of order) {
       "v14 a4 (fix 1): parseNonActiveVar");
     assert((await mod.estimateNonActivePower(makeHass(withHistory(base, histOk)), ctxFor({ non_active_var: true }), { now: NOW, storage: null })).source !== "option",
       "v14 a4 (fix 1): non_active_var: true is not N = 1 VAR");
+
+    // ── v2.0: by default the same history carries a fitted curve, used everywhere ──
+    {
+      const genC = await generateAll(withHistory(base, histOk, { watts_curve: true, own_cards: true }));
+      const naC = genC.dash.views[0].strategy.discovery.nonActive;
+      const heroC = collectCards(genC.viewConfigs.get("apercu")).find((c) => c.type === "custom:zlinky-hero-card");
+      assert(naC.curve && naC.curve.err < 0.05 && naC.curve.lo < naC.curve.hi && heroC && JSON.stringify(heroC.watts_curve) === JSON.stringify(naC.curve),
+        `v20 watts curve: fitted on the history and handed to the hero (${JSON.stringify(naC.curve)})`);
+      const allC = JSON.stringify([...genC.viewConfigs.values()]);
+      assert(allC.includes(`<= ${naC.curve.hi} else`) && allC.includes(`y <= ${naC.curve.hi} ? Math.min(y, ${naC.curve.a} * y + ${naC.curve.b})`) && !allC.includes(`- ${naC.n}**2`) && !allC.includes(`- ${naC.n} * ${naC.n}`),
+        "v20 watts curve: every Jinja and Plotly watts formula uses the curve, none the constant N");
+      assert(allC.includes("demi-heure par demi-heure"), "v20 watts curve: the caption says where the estimate comes from");
+      const genK = await generateAll(withHistory(base, histOk, { own_cards: true }));
+      assert(!collectCards(genK.viewConfigs.get("apercu")).find((c) => c.type === "custom:zlinky-hero-card").watts_curve && JSON.stringify([...genK.viewConfigs.values()]).includes(`- ${naC.n}**2`),
+        "v20 watts_curve: false restores the constant-N model");
+    }
 
     // ── (b) generated dashboard with history: watts primary, captions, cos φ card ──
     const fxAll = withHistory(base, histOk);
@@ -2371,7 +2395,7 @@ for (const name of order) {
     assert(/\| `non_active_var` \|/.test(readme) && /\| `active_power_entity` \|/.test(readme), "v14 README: options rows for non_active_var / active_power_entity");
     assert(readme.includes("unique_id: zlinky_one_active_power") && readme.includes("| max) | sqrt | round") && /TODO v1\.5/.test(readme),
       "v14 README: template-sensor YAML snippet + TODO v1.5 note");
-    assert(mod.VERSION === "1.4.0", "v14: VERSION bumped to 1.4.0");
+    assert(/^\d+\.\d+\.\d+/.test(mod.VERSION), "v14: VERSION is a semantic version");
   } catch (err) {
     failures.push(`unhandled error: ${err.stack || err}`);
   }
@@ -2625,7 +2649,7 @@ for (const name of order) {
     assert(w({ tariff_source: "x" }).some((x) => x.includes("`tariff_source`")), "v14b #6: tariff_source warned");
     assert(w({ tariff_url: "ftp://x" }).some((x) => x.includes("`tariff_url`")), "v14b #6: tariff_url warned");
     assert(w({ supplier: "edf_trv", tariff_source: "bundled", tariff_url: mod.DEFAULT_TARIFF_URL }).length === 0, "v14b #6: valid tariff options -> no warning");
-    const sync = spawnSync("python3", [join(here, "..", "scripts", "sync_bundled_tariffs.py"), "--check"], { encoding: "utf8" });
+    const sync = spawnSync(PYTHON, [join(here, "..", "scripts", "sync_bundled_tariffs.py"), "--check"], { encoding: "utf8" });
     assert(sync.status === 0, `v14b #6: sync_bundled_tariffs.py --check must be green (${sync.stdout}${sync.stderr})`);
     assert(mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"].applicable_from === GRID_LIVE.applicable_from &&
       JSON.stringify(mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"]) === JSON.stringify(GRID_LIVE), "v14b #6: BUNDLED_TARIFFS deep-equals tariffs/fr-edf-tarif-bleu.json");
@@ -2755,7 +2779,7 @@ for (const name of order) {
     assert(upd.includes("sync_bundled_tariffs.py") && upd.includes("node --check") && upd.includes("git add tariffs/ dist/zlinky-dashboard.js") &&
       upd.includes("setup-node"), "v14b CI: update-tariffs.yml resyncs + syntax-checks the bundle");
     const pkg14 = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
-    assert(mod.VERSION === "1.4.0" && pkg14.version === "1.4.0", "v14b: VERSION / package.json must be 1.4.0");
+    assert(mod.VERSION === pkg14.version && changelog.includes(`## [${mod.VERSION}]`), "v14b: VERSION, package.json and the CHANGELOG heading must agree");
     // README (fr + en) documents every public option of KNOWN_OPTIONS, and only those.
     const documented = new Set([...readme.matchAll(/^\| `([a-z_]+)(?:\.[a-z_]+)?` /gm)].map((m) => m[1]));
     const internal = new Set(["type", "discovery", "deps", "options"]);
@@ -2775,6 +2799,200 @@ for (const name of order) {
     for (const f of failures) console.error(`   - ${f}`);
   } else {
     console.log(`PASS unit-tests-v14b (${checks} assertions)`);
+  }
+}
+
+/* ── v2.0: ZLinky One's own cards (hero + energy) ────────────────────────── */
+{
+  failures = [];
+  checks = 0;
+  const P = "sensor.compteur_electrique_";
+  const near = (a, b, eps = 1e-6) => a !== null && b !== null && Math.abs(a - b) <= eps;
+  try {
+    // ── hero helpers ──
+    assert(near(mod.heroWatts(731, 414), Math.sqrt(731 * 731 - 414 * 414)) && Math.round(mod.heroWatts(731, 414)) === 602,
+      "v20 heroWatts: P = sqrt(S² − N²) (731 VA, N 414 -> 602 W)");
+    assert(mod.heroWatts(300, 414) === 0, "v20 heroWatts: S below N clamps to 0, never NaN");
+    assert(mod.heroWatts("unknown", 414) === null && mod.heroWatts("unavailable", 0) === null, "v20 heroWatts: no reading -> null");
+    assert(mod.heroWatts("731", null) === 731 && mod.heroWatts(731, 0) === 731, "v20 heroWatts: no model -> the VA figure itself");
+    const load = mod.heroLoad(731, 6000);
+    assert(load.pct === 12 && load.level === "good", `v20 heroLoad: 731/6000 -> 12 % good (${JSON.stringify(load)})`);
+    assert(mod.heroLoad(3600, 6000).level === "warn" && mod.heroLoad(3599, 6000).level === "good", "v20 heroLoad: warn from 60 %");
+    assert(mod.heroLoad(5100, 6000).level === "crit" && mod.heroLoad(5099, 6000).level === "warn", "v20 heroLoad: crit from 85 %");
+    assert(mod.heroLoad(731, 0) === null && mod.heroLoad("unknown", 6000) === null, "v20 heroLoad: unknown contract or reading -> null");
+    const prices = { hc_bleu: 0.1356, hp_bleu: 0.1654, hc_blanc: 0.1536, hp_blanc: 0.1921, hc_rouge: 0.1615, hp_rouge: 0.7295 };
+    const stOf = (m) => (eid) => (eid in m ? m[eid] : null);
+    const tempoCfg = { tariff: "tempo", period: "s.ltarf", prices, tempo: { today: "s.today", tomorrow: "s.tomorrow", hc: "b.hc" } };
+    let per = mod.heroPeriod(tempoCfg, stOf({ "s.ltarf": "HP  BLEU", "s.today": "Bleu", "s.tomorrow": "Rouge", "b.hc": "off" }));
+    assert(per.hc === false && per.color === "bleu" && per.key === "hp_bleu" && per.price === 0.1654 && per.tomorrow === "rouge",
+      `v20 heroPeriod: meter label HP BLEU (${JSON.stringify(per)})`);
+    // 02:00 on the night after a red day: the meter still bills HC ROUGE while
+    // the calendar-day colour published by RTE may already say otherwise.
+    per = mod.heroPeriod(tempoCfg, stOf({ "s.ltarf": "HC ROUGE", "s.today": "Bleu", "b.hc": "on" }));
+    assert(per.key === "hc_rouge" && per.price === 0.1615 && per.color === "rouge", `v20 heroPeriod: the meter label wins for the price (${JSON.stringify(per)})`);
+    per = mod.heroPeriod(tempoCfg, stOf({ "s.ltarf": "unavailable", "s.today": "Blanc", "b.hc": "on" }));
+    assert(per.key === "hc_blanc" && per.hc === true, `v20 heroPeriod: RTE fills in when the meter label is missing (${JSON.stringify(per)})`);
+    per = mod.heroPeriod({ tariff: "base", period: "s.ltarf", prices: { base: 0.2 } }, stOf({ "s.ltarf": "BASE" }));
+    assert(per.key === "base" && per.hc === null && per.price === 0.2, `v20 heroPeriod: BASE has no off-peak notion (${JSON.stringify(per)})`);
+    per = mod.heroPeriod({ tariff: "hchp", period: "s.ltarf", prices: { hc: 0.15, hp: 0.2 } }, stOf({ "s.ltarf": "HEURE CREUSE" }));
+    assert(per.key === "hc" && per.price === 0.15, `v20 heroPeriod: HEURE CREUSE -> hc (${JSON.stringify(per)})`);
+    per = mod.heroPeriod({ tariff: "hchp", period: "s.ltarf", prices: { hc: 0.15, hp: 0.2 } }, stOf({ "s.ltarf": "HEURE PLEINE" }));
+    assert(per.key === "hp" && per.price === 0.2, `v20 heroPeriod: HEURE PLEINE -> hp (${JSON.stringify(per)})`);
+    const idx = { hc_bleu: "a", hp_bleu: "b" };
+    let day = mod.heroToday(idx, prices, { hc_bleu: 100, hp_bleu: 200 }, { hc_bleu: 101.5, hp_bleu: 203 });
+    assert(near(day.kwh, 4.5) && near(day.eur, 1.5 * 0.1356 + 3 * 0.1654), `v20 heroToday: index deltas × prices (${JSON.stringify(day)})`);
+    day = mod.heroToday({ hc_bleu: "a", x: "c" }, prices, { hc_bleu: 100, x: 5 }, { hc_bleu: 101, x: 6 });
+    assert(near(day.kwh, 2) && day.eur === null, "v20 heroToday: energy without a price -> no cost rather than a wrong one");
+    day = mod.heroToday(idx, prices, { hc_bleu: 100, hp_bleu: 200 }, { hc_bleu: 99, hp_bleu: 201 });
+    assert(near(day.kwh, 1), "v20 heroToday: an index that went backwards is left out");
+    assert(mod.heroToday(idx, prices, null, { hc_bleu: 1, hp_bleu: 2 }).kwh === null, "v20 heroToday: no midnight reading -> null");
+    const b = mod.heroBuckets([{ s: "100", lu: 1 }, { s: "300", lu: 2 }, { s: "unknown", lu: 3 }, { s: "500", lu: 650 }], 0, 1200e3, 4);
+    assert(b.max[0] === 300 && b.mean[0] === 200 && b.max[1] === null && b.max[2] === 500 && b.max[3] === 500 && b.mean[3] === 500,
+      `v20 heroBuckets: an "unknown" row ends a reading, the last one stands until the end (${JSON.stringify(b.max)})`);
+    // the recorder stores changes only: 3000 VA from 12:00:10, 100 VA at 12:09:50 (audit D3)
+    const hold = mod.heroBuckets([{ s: "3000", lu: 10 }, { s: "100", lu: 590 }], 0, 900e3, 3);
+    assert(hold.max[0] === 3000 && hold.mean[0] === 3000 && hold.max[1] === 3000 && Math.abs(hold.mean[1] - (3000 * 290 + 100 * 10) / 300) < 1e-6 && hold.mean[2] === 100,
+      `v20 heroBuckets: a slot without a new row keeps the standing value, means are time-weighted (${JSON.stringify(hold.mean)})`);
+    const silent = mod.heroBuckets([{ s: "400", lu: 0 }], 0, 3600e3, 4);
+    assert(silent.mean[0] === 400 && silent.mean[1] !== null && silent.mean[2] === null && silent.mean[3] === null, "v20 heroBuckets: a reading does not stand past 16 min of silence");
+    assert(JSON.stringify(mod.heroBaseline({ a: "s.a", b: "s.b" }, { "s.a": [{ state: 10 }, { state: 12.5 }, { state: null }] })) === JSON.stringify({ a: 12.5, b: null }),
+      "v20 heroBaseline: last 5-minute state before midnight, null without statistics");
+    // ── watts curve (audit E1): fitted on the meter's own half-hours ──
+    const slotsOf = (f, list) => list.map((sm) => ({ s_mean: sm, p: f(sm) }));
+    const sRange = Array.from({ length: 40 }, (_, i) => 460 + i * 40);
+    const cv = mod.fitWattsCurve(slotsOf((x) => 1.06 * x - 190, sRange));
+    assert(cv && Math.abs(cv.a - 1.06) < 1e-3 && Math.abs(cv.b + 190) < 1 && cv.err < 0.01 && cv.lo > 460 && cv.hi < 2020, `v20 fitWattsCurve: recovers the line (${JSON.stringify(cv)})`);
+    const noisy = slotsOf((x) => 1.06 * x - 190, sRange); noisy[7].p = 40; noisy[20].p = 200;
+    const cvN = mod.fitWattsCurve(noisy);
+    assert(cvN && Math.abs(cvN.a - 1.06) < 0.02, `v20 fitWattsCurve: two odd half-hours do not tilt the line (${JSON.stringify(cvN)})`);
+    assert(mod.fitWattsCurve(slotsOf((x) => 1.06 * x - 190, sRange.slice(0, 20))) === null, "v20 fitWattsCurve: fewer than 24 half-hours carry no curve");
+    assert(mod.fitWattsCurve(slotsOf((x) => 0.7 * x, Array.from({ length: 40 }, (_, i) => 500 + i))) === null, "v20 fitWattsCurve: too narrow a range of loads carries no curve");
+    assert(Math.abs(mod.modelWatts(cv.lo, cv) - (cv.a * cv.lo + cv.b)) < 1 && Math.abs(mod.modelWatts(cv.lo / 2, cv) - (cv.a * cv.lo + cv.b) / 2) < 1, "v20 modelWatts: constant power factor below the observed range");
+    assert(Math.abs(mod.modelWatts(cv.hi + 0.001, cv) - mod.modelWatts(cv.hi, cv)) < 1 && mod.modelWatts(6000, cv) < 6000 && mod.modelWatts(6000, cv) > 5950, "v20 modelWatts: continuous at the top, resistive above it");
+    assert(mod.modelWatts(1000, 424) === Math.sqrt(1000 ** 2 - 424 ** 2) && mod.modelWatts(300, 424) === 0 && mod.modelWatts(700, 0) === 700 && mod.heroWatts("1000", cv) === mod.modelWatts(1000, cv),
+      "v20 modelWatts: constant N and no model still work, the hero takes a curve");
+    assert(JSON.stringify(mod.missingPriceKeys({ tempo: { hc_bleu: 0.13, hp_bleu: 0.16 } }, "tempo")) === JSON.stringify(["hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"]) &&
+      mod.missingPriceKeys({ hc: 0.2, hp: 0.25 }, "hchp").length === 0 && mod.missingPriceKeys({ hc: 0.2 }, "hchp").join() === "hp" && mod.missingPriceKeys(null, "tempo").length === 0,
+      "v20 missingPriceKeys: the periods a price list leaves out");
+    assert(JSON.stringify(mod.heroScale(3644)) === JSON.stringify({ top: 4000, ticks: [2000, 4000] }), "v20 heroScale: 3644 -> 2000/4000");
+    assert(mod.heroScale(6000).top === 6000 && mod.heroScale(0.4).top > 0, "v20 heroScale: clean ceilings");
+
+    // ── energy helpers: a real pattern — an outage then the index catching up ──
+    const D0 = Date.UTC(2026, 11, 9, 23); // 10 Dec 2026 00:00 Europe/Paris
+    const DAY = 24 * 3600e3;
+    const hc = [3, 3, 3, 3, 0, 0, 0, 12, 3, 1];
+    const hp = [7, 8, 7, 8, 0, 0, 0, 30, 7, 2];
+    const rows = (arr, base) => arr.map((change, i) => ({ start: D0 + i * DAY, end: D0 + (i + 1) * DAY, change, state: base + arr.slice(0, i + 1).reduce((a, c) => a + c, 0) }));
+    const stats = { a: rows(hc, 1000), b: rows(hp, 2000) };
+    const days = mod.energyDays(stats, idx, prices);
+    assert(days.length === 10 && near(days[0].total, 10) && near(days[0].cost, 3 * 0.1356 + 7 * 0.1654), "v20 energyDays: one record per day with its cost");
+    assert(days.map((d) => (d.gap ? "g" : d.catchup ? "c" : ".")).join("") === "....gggc..",
+      `v20 energyDays: zero days then a block = outage + catch-up (${days.map((d) => (d.gap ? "g" : d.catchup ? "c" : ".")).join("")})`);
+    const quiet = mod.energyDays({ a: rows([3, 3, 3, 0, 3, 3], 0) }, { hc_bleu: "a" }, prices);
+    assert(quiet.every((d) => !d.gap && !d.catchup), "v20 energyDays: a true zero day followed by a normal day is not an outage");
+    assert(mod.energyDays({ a: [{ start: D0, change: -5, state: 1 }] }, { hc_bleu: "a" }, prices)[0].total === 0, "v20 energyDays: a replaced meter never gives a negative day");
+    assert(near(mod.energyCost({ hc_bleu: 2, hp_rouge: 0 }, { hc_bleu: 0.1 }), 0.2) && mod.energyCost({ zz: 1 }, prices) === null, "v20 energyCost");
+    assert(mod.energyMedian([5, 1, 3]) === 3 && mod.energyMedian([1, 3]) === 2 && mod.energyMedian([]) === null, "v20 energyMedian");
+    const ymd = mod.energyYmd(Date.UTC(2026, 11, 31, 23, 30), "Europe/Paris");
+    assert(ymd.ym === "2027-01" && ymd.day === 1, `v20 energyYmd: the day is read in Home Assistant's time zone (${JSON.stringify(ymd)})`);
+    const now = D0 + 9 * DAY + 15 * 3600e3; // 19 Dec, 15:00
+    const sum = mod.energySummary(days, { now, timeZone: "Europe/Paris" });
+    const mtd = hc.reduce((a, c) => a + c, 0) + hp.reduce((a, c) => a + c, 0);
+    assert(near(sum.today.total, 3) && near(sum.yesterday.total, 10) && near(sum.month.kwh, mtd) && sum.month.days === 10,
+      `v20 energySummary: today / yesterday / month to date (${JSON.stringify(sum.month)})`);
+    // usual = mean of the last complete normal days (the outage and its block are left out): 10, 11, 10, 11, 10
+    assert(sum.usual.days === 5 && near(sum.usual.kwh, 10.4), `v20 energySummary: usual day excludes the outage (${JSON.stringify(sum.usual)})`);
+    assert(sum.projection.days_left === 12 && near(sum.projection.kwh, mtd + (10.4 - 3) + 12 * 10.4),
+      `v20 energySummary: end of month = month so far + rest of today + 12 usual days (${sum.projection.kwh})`);
+    const live = { kwh: { hc_bleu: 1, hp_bleu: 4 }, total: 5, cost: 0.8 };
+    assert(near(mod.energySummary(days, { now, timeZone: "Europe/Paris", live }).month.kwh, mtd + 2), "v20 energySummary: live indexes replace the running day");
+    assert(mod.energySummary([], { now }).today === null && mod.energySummary(days.slice(8), { now, timeZone: "Europe/Paris" }).projection === null,
+      "v20 energySummary: no estimate under three comparable days");
+    const hourly = [];
+    for (let h = -7 * 24; h < 15; h++) hourly.push({ start: D0 + 9 * DAY + h * 3600e3, end: D0 + 9 * DAY + (h + 1) * 3600e3, change: 0.5 });
+    const pace = mod.energyPace(hourly, { now: now + 1800e3, dayStart: D0 + 9 * DAY, todayKwh: 3.875 });
+    assert(pace && pace.days === 7 && near(pace.usual, 7.75) && near(pace.ratio, 0.5), `v20 energyPace: same time of day over 7 days (${JSON.stringify(pace)})`);
+    const paceSkip = mod.energyPace(hourly, { now, dayStart: D0 + 9 * DAY, todayKwh: 3, skip: [D0 + 8 * DAY, D0 + 7 * DAY] });
+    assert(paceSkip.days === 5, "v20 energyPace: outage days are left out of the comparison");
+    assert(mod.energyPace(hourly, { now: D0 + 9 * DAY + 3600e3, dayStart: D0 + 9 * DAY, todayKwh: 1 }) === null, "v20 energyPace: too early in the day -> nothing");
+    assert(mod.energyPace(hourly.slice(-40), { now, dayStart: D0 + 9 * DAY, todayKwh: 3 }) === null, "v20 energyPace: under three days of history -> nothing");
+
+    // ── status register and relays (bit positions: Enedis TIC specification) ──
+    const sg = mod.decodeStge("013AC401"); // a real Tempo meter, blue day, peak hours
+    assert(sg.contact_open === true && sg.breaker === 0 && !sg.cover_open && !sg.overvoltage && !sg.overpower && !sg.producer && !sg.energy_negative,
+      `v20 decodeStge 013AC401: low byte (${JSON.stringify(sg)})`);
+    assert(sg.supplier_index === 2 && sg.distributor_index === 4 && !sg.clock_degraded && sg.tic_standard === true, "v20 decodeStge 013AC401: supplier index 2 (HP Bleu), distributor index 4, standard TIC");
+    assert(sg.euridis === 3 && sg.plc_status === 1 && sg.plc_sync === false, "v20 decodeStge 013AC401: Euridis with security, PLC New/Lock, not synchronised");
+    assert(sg.tempo_today === "bleu" && sg.tempo_tomorrow === null && sg.peak_notice === 0 && sg.peak_active === 0, "v20 decodeStge 013AC401: blue today, tomorrow not announced");
+    const sg2 = mod.decodeStge("003A4801"); // the sample of the Enedis specification
+    assert(sg2.supplier_index === 3 && sg2.distributor_index === 2 && sg2.tempo_today === null && sg2.contact_open === true, `v20 decodeStge 003A4801 (${JSON.stringify(sg2)})`);
+    const sg3 = mod.decodeStge("ffffffff");
+    assert(sg3.breaker === 7 && sg3.supplier_index === 16 && sg3.tempo_today === "rouge" && sg3.tempo_tomorrow === "rouge" && sg3.peak_active === 3 && sg3.raw === "FFFFFFFF",
+      "v20 decodeStge: the top bit is read as unsigned");
+    assert(mod.decodeStge("0B3AD480").tempo_today === "rouge" && mod.decodeStge("0B3AD480").tempo_tomorrow === "blanc" && mod.decodeStge("0B3AD480").overpower === true &&
+      mod.decodeStge("0B3AD480").supplier_index === 6 && mod.decodeStge("0B3AD480").contact_open === false, "v20 decodeStge: red day, white tomorrow, over the contract, index 6");
+    for (const bad of ["", "unknown", "13AC401", "013AC4011", "013AC40G", null, 12]) assert(mod.decodeStge(bad) === null, `v20 decodeStge: ${JSON.stringify(bad)} is not a register`);
+    assert(JSON.stringify(mod.stgeAlerts(sg)) === "[]" && mod.stgeAlerts(null).length === 0, "v20 stgeAlerts: a normal register raises nothing");
+    assert(JSON.stringify(mod.stgeAlerts(mod.decodeStge("00020092")).map((a) => a.key)) === JSON.stringify(["breaker_1", "overpower", "cover_open"]) &&
+      mod.stgeAlerts(mod.decodeStge("00020092"))[0].level === "crit", "v20 stgeAlerts: breaker open on over-power, worst first");
+    assert(mod.stgeAlerts(mod.decodeStge("10010040")).map((a) => a.key).join() === "overvoltage,peak_notice,clock_degraded", "v20 stgeAlerts: over-voltage, peak notice, degraded clock");
+    assert(JSON.stringify(mod.decodeRelais("5")) === JSON.stringify([true, false, true, false, false, false, false, false]), "v20 decodeRelais: bit 0 = relay 1 (the physical contact)");
+    assert(mod.decodeRelais(0).every((r) => r === false) && mod.decodeRelais(255).every((r) => r === true), "v20 decodeRelais: 0 and 255");
+    for (const bad of ["unknown", -1, 256, 1.5, null]) assert(mod.decodeRelais(bad) === null, `v20 decodeRelais: ${JSON.stringify(bad)} is unreadable`);
+    // Tempo colours straight from the meter when no RTE integration is installed
+    const noCloud = { tariff: "tempo", period: "s.ltarf", stge: "s.stge", prices };
+    per = mod.heroPeriod(noCloud, stOf({ "s.ltarf": "HP  BLEU", "s.stge": "053AC401" }));
+    assert(per.today === "bleu" && per.tomorrow === "bleu" && per.key === "hp_bleu", `v20 heroPeriod: tomorrow's colour from STGE (${JSON.stringify(per)})`);
+    per = mod.heroPeriod(noCloud, stOf({ "s.ltarf": "unknown", "s.stge": "0B3AD480" }));
+    assert(per.today === "rouge" && per.tomorrow === "blanc" && per.key === null, `v20 heroPeriod: colours without the label, but no price key without HC/HP (${JSON.stringify(per)})`);
+    per = mod.heroPeriod({ ...tempoCfg, stge: "s.stge" }, stOf({ "s.ltarf": "HP  BLEU", "s.today": "Bleu", "s.tomorrow": "Rouge", "s.stge": "053AC401" }));
+    assert(per.tomorrow === "rouge", "v20 heroPeriod: an RTE announcement wins over the register for tomorrow");
+
+    // ── the strategy emits its own cards by default ──
+    const real = JSON.parse(readFileSync(join(fixturesDir, "mono-tempo-real.json"), "utf8"));
+    const gen = await generateAll({ ...real, config: { ...(real.config ?? {}), own_cards: true } });
+    const ov = collectCards(gen.viewConfigs.get("apercu"));
+    const hero = ov.find((c) => c.type === "custom:zlinky-hero-card");
+    assert(hero && sectionsOf(gen.viewConfigs.get("apercu")).some((s) => s.column_span === 3 && s.cards[0] === hero),
+      "v20 overview: the hero card opens the view on the full width");
+    assert(!ov.some((c) => c.type === "gauge" || c.type === "custom:mini-graph-card"), "v20 overview: the hero replaces the gauge and the 24 h mini-graph");
+    assert(hero.power === `${P}sinsts` && hero.pref_va === 6000 && hero.tariff === "tempo" && hero.period === `${P}current_price`,
+      `v20 hero config: power / contract / tariff / period (${JSON.stringify(hero)})`);
+    assert(JSON.stringify(Object.keys(hero.indexes)) === JSON.stringify(["hc_bleu", "hp_bleu", "hc_blanc", "hp_blanc", "hc_rouge", "hp_rouge"]) &&
+      hero.indexes.hc_bleu === `${P}easf01` && hero.indexes.hp_rouge === `${P}easf06`, "v20 hero config: Tempo keys map to EASF01..06 in order");
+    assert(hero.prices.hc_bleu === 0.1296 && hero.prices.hp_rouge === 0.7562 && !("subscription_monthly" in hero.prices), "v20 hero config: the user's own prices, per kWh only");
+    const refs = [hero.power, hero.period, ...Object.values(hero.indexes), ...Object.values(hero.tempo ?? {})];
+    assert(refs.every((eid) => gen.hass.states[eid]), `v20 hero config: every entity exists (${refs.filter((eid) => !gen.hass.states[eid])})`);
+    const en = collectCards(gen.viewConfigs.get("energie")).find((c) => c.type === "custom:zlinky-energy-card");
+    assert(en && en.total_index === `${P}east` && en.subscription_monthly === 12.86 && JSON.stringify(en.indexes) === JSON.stringify(hero.indexes),
+      `v20 energy view: energy card with the same indexes, the total index and the standing charge (${JSON.stringify(en)})`);
+    const mc = collectCards(gen.viewConfigs.get("compteur")).find((c) => c.type === "custom:zlinky-meter-card");
+    assert(mc && mc.stge === `${P}status_register` && mc.relais === `${P}relais` && mc.period === `${P}current_price` && gen.hass.states[mc.stge] && gen.hass.states[mc.relais],
+      `v20 details view: meter card on the status register and the relays (${JSON.stringify(mc)})`);
+    assert(hero.stge === `${P}status_register`, "v20 hero config: a Tempo meter also hands its status register to the hero");
+    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
+    // legacy path untouched
+    const old = await generateAll({ ...real, config: { ...(real.config ?? {}), own_cards: false } });
+    assert(!collectCards([...old.viewConfigs.values()]).some((c) => c.type.startsWith("custom:zlinky-")), "v20: own_cards false emits none of the new cards");
+    // every tariff shape gets a coherent config
+    const tri = JSON.parse(readFileSync(join(fixturesDir, "tri-hchp-synthetic.json"), "utf8"));
+    const genTri = await generateAll({ ...tri, config: { ...(tri.config ?? {}), own_cards: true } });
+    const heroTri = collectCards(genTri.viewConfigs.get("apercu")).find((c) => c.type === "custom:zlinky-hero-card");
+    assert(heroTri && heroTri.pref_va === 9000 && JSON.stringify(Object.keys(heroTri.indexes)) === JSON.stringify(["hc", "hp"]),
+      `v20 hero config (three-phase HC/HP): total power, hc/hp indexes (${JSON.stringify(heroTri)})`);
+    const base = JSON.parse(readFileSync(join(fixturesDir, "mono-base-synthetic.json"), "utf8"));
+    const genBase = await generateAll({ ...base, config: { ...(base.config ?? {}), own_cards: true } });
+    const heroBase = collectCards(genBase.viewConfigs.get(genBase.dash.views[0].path)).find((c) => c.type === "custom:zlinky-hero-card");
+    assert(heroBase && JSON.stringify(Object.keys(heroBase.indexes)) === JSON.stringify(["base"]) && !heroBase.tempo, "v20 hero config (BASE): one index, no Tempo block");
+  } catch (err) {
+    failures.push(`unhandled error: ${err.stack || err}`);
+  }
+  if (failures.length) {
+    failedFixtures++;
+    console.error(`FAIL unit-tests-v20 (${failures.length}/${checks} assertions failed)`);
+    for (const f of failures) console.error(`   - ${f}`);
+  } else {
+    console.log(`PASS unit-tests-v20 (${checks} assertions)`);
   }
 }
 

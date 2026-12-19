@@ -1,0 +1,99 @@
+blueprint:
+  name: "ZLinky One — suivre un relais du Linky"
+  description: >-
+    Allume un appareil quand un relais du compteur Linky se ferme et l'éteint
+    quand il s'ouvre.
+
+
+    Le compteur expose 8 relais dans sa télé-information (donnée `RELAIS` du
+    ZLinky) : le relais 1 est le contact sec physique (bornes C1-C2), les
+    relais 2 à 8 sont virtuels. Votre fournisseur les ferme selon son
+    calendrier, par exemple pendant les heures creuses. Cette automatisation
+    recopie l'état d'un relais sur une prise, un contacteur ou une lumière,
+    sans câblage.
+
+
+    Le ZLinky relit `RELAIS` toutes les 10 minutes par défaut (option
+    `measurement_poll_interval` de Zigbee2MQTT) : l'appareil suit donc le
+    relais avec ce retard au plus. Si le capteur est indisponible, rien n'est
+    changé.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_relay_follow.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    relais_sensor:
+      name: Capteur RELAIS du ZLinky
+      description: L'entité Zigbee2MQTT qui porte la donnée RELAIS (un nombre de 0 à 255).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    relay_number:
+      name: Relais à suivre
+      default: "1"
+      selector:
+        select:
+          options:
+            - label: "1 — contact sec physique (bornes C1-C2)"
+              value: "1"
+            - label: "2 — virtuel"
+              value: "2"
+            - label: "3 — virtuel"
+              value: "3"
+            - label: "4 — virtuel"
+              value: "4"
+            - label: "5 — virtuel"
+              value: "5"
+            - label: "6 — virtuel"
+              value: "6"
+            - label: "7 — virtuel"
+              value: "7"
+            - label: "8 — virtuel"
+              value: "8"
+    device_target:
+      name: Appareil à piloter
+      selector:
+        target:
+          entity:
+            - domain:
+                - switch
+                - light
+                - input_boolean
+    invert:
+      name: Inverser
+      description: Allumer quand le relais est ouvert, éteindre quand il est fermé.
+      default: false
+      selector:
+        boolean:
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input relais_sensor
+  - trigger: homeassistant
+    event: start
+
+variables:
+  relais_sensor: !input relais_sensor
+  relay_number: !input relay_number
+  invert: !input invert
+  raw: "{{ states(relais_sensor) | int(-1) }}"
+  closed: "{{ raw >= 0 and (raw // (2 ** ((relay_number | int) - 1))) % 2 == 1 }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ raw >= 0 and raw <= 255 }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ closed != invert }}"
+    then:
+      - action: homeassistant.turn_on
+        target: !input device_target
+    else:
+      - action: homeassistant.turn_off
+        target: !input device_target

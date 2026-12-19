@@ -3,6 +3,35 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.1] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- **Cartes maison** — ZLinky One dessine désormais ses propres cartes au lieu d'assembler Mushroom, mini-graph et Plotly. Elles suivent le thème de Home Assistant (clair et sombre), s'adaptent à la largeur et ne demandent aucune dépendance. `own_cards: false` rend l'assemblage de la v1.
+  - `zlinky-hero-card` (vue d'ensemble) : puissance en direct, part de l'abonnement, consommation et coût depuis minuit, prix du kWh en cours, couleur Tempo du jour et du lendemain, courbe des 24 dernières heures avec le pic.
+  - `zlinky-energy-card` (vue Énergie) : aujourd'hui, hier, mois en cours et estimation de fin de mois, comparaison « à cette heure-ci » avec les 7 derniers jours, 30 jours de barres par période tarifaire, en kWh ou en €. Une coupure de mesure est montrée comme telle, pas comme des jours à 0 kWh.
+  - `zlinky-meter-card` (vue Compteur) : registre d'état décodé en clair (organe de coupure, surtension, dépassement de puissance, pointe mobile, horloge, liaison CPL) et les 8 relais du compteur, le contact sec physique et les 7 virtuels.
+- **Couleurs Tempo lues dans le compteur** — sans intégration RTE, la couleur du jour et celle du lendemain viennent du registre d'état (STGE).
+- **Deux blueprints d'automatisation** (`blueprints/automation/zlinky_one/`) : suivre un relais du Linky (physique ou virtuel) pour piloter un appareil, et allumer un appareil pendant les heures creuses annoncées par le compteur, avec choix des couleurs Tempo.
+- **Outils de développement** (`dev/`) : aperçu local des cartes avec des données réelles anonymisées, et lancement des tests dans un navigateur.
+
+### Modifié
+
+- **Watts estimés** — le modèle à puissance non active constante sous-estimait la consommation de veille (−15 % mesurés autour de 490 VA). Les watts suivent maintenant la courbe VA → W relevée chez vous, demi-heure par demi-heure : écart médian de 3,5 % contre 7,3 % sur 405 demi-heures réelles. `watts_curve: false` rend l'ancien modèle ; `non_active_var` fixe toujours N à la main.
+- Le test d'intégration trouve Python sous Windows (`python`, ou la variable `PYTHON`).
+
+### Corrigé
+
+- La carte de synthèse n'affiche plus de données Tempo sur un contrat Base ou Heures Creuses quand l'intégration RTE Tempo est installée.
+- « Depuis minuit » repart de zéro dès minuit, et l'index de départ vient des statistiques : il survit à un capteur muet à 00:00 et à un index immobile depuis longtemps.
+- La courbe 24 h garde la dernière valeur connue entre deux relevés (moyennes pondérées par le temps) au lieu de laisser des trous.
+- Estimation des watts : une demi-heure republiée après une coupure n'est plus comptée, ni un créneau où le capteur était indisponible ; la validité se juge sur les créneaux réellement utilisés.
+- Coûts : la légende ne dit plus « plus l'abonnement » quand il n'est pas compté, et les périodes sans prix sont nommées au lieu d'être comptées à 0 €.
+- Graduations de la carte Énergie : « 2,5 / 5 / 7,5 » n'est plus arrondi en « 3 / 5 / 8 ».
+- Le conseil `kWh_precision` ne se déclenche plus sur un index qui se termine par un zéro.
+- Réinitialisation Tempo : « dans N jours » ne comptait un jour de trop entre minuit et 6 h.
+- La légende de « Conso live » parlait d'un relevé toutes les 15 min : c'est une moyenne par quart d'heure.
+
 ## [1.4.0] — 2026-09-02 — « Watts, cos φ & tarifs »
 
 ### Ajouté

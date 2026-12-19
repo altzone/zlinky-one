@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZLinky One — test harness (browser)</title>
+<style>
+  body { font: 13px/1.5 ui-monospace, Consolas, monospace; margin: 16px; background: #111; color: #ddd; }
+  .error { color: #eb6263; } .warn { color: #fbb315; } #status { font-weight: 600; margin-bottom: 8px; }
+  pre { white-space: pre-wrap; margin: 0; }
+</style>
+</head>
+<body>
+<!-- Runs test/harness.mjs without Node.js: python dev/serve.py, then open /dev/run-tests.html -->
+<div id="status">running…</div>
+<div id="log"></div>
+<script type="module">
+const log = document.getElementById("log");
+const status = document.getElementById("status");
+window.__lines = [];
+window.__exit = null;
+const worker = new Worker("/dev/test-worker.js", { type: "module" });
+worker.onmessage = ({ data }) => {
+  if ("exit" in data) {
+    window.__exit = data.exit;
+    status.textContent = data.exit === 0 ? "ALL GREEN" : `FAILED (exit ${data.exit})`;
+    status.className = data.exit === 0 ? "" : "error";
+    return;
+  }
+  window.__lines.push(`${data.level === "error" ? "E " : ""}${data.text}`);
+  const pre = document.createElement("pre");
+  pre.className = data.level;
+  pre.textContent = data.text;
+  log.append(pre);
+};
+worker.onerror = (e) => { window.__exit = 3; status.textContent = `worker error: ${e.message}`; status.className = "error"; };
+</script>
+</body>
+</html>

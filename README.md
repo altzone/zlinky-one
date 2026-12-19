@@ -142,6 +142,8 @@ views: []
 | `gauge_max` | nombre (VA) | `PREF × 1000` | Maximum de la jauge de puissance. |
 | `non_active_var` | `auto` \| nombre ≥ 0 (VAR) | `auto` | *(v1.4)* Puissance **non active** N (VAR) utilisée pour convertir les VA du compteur en **watts** : `auto` = mesurée une fois sur 3 jours d'historique (SINSTS vs courbe de charge CCASN, puis mise en cache 12 h dans le navigateur), un nombre = valeur fixée (la carte cos φ l'indique : « modèle fixé manuellement »), `0` = conversion désactivée (W ≈ VA, pas de carte cos φ). Toute autre valeur (`abc`, `-5`, `1e3`) est refusée : avertissement, retour à `auto`. Voir [Watts et cos φ](#-watts-et-cos-φ). |
 | `active_power_entity` | entity_id | *auto* | *(v1.4)* Capteur de puissance active en **W** (le *template sensor* de la section [Watts et cos φ](#-watts-et-cos-φ), ou un capteur externe) : le gros chiffre, la courbe de charge, le graphe « réelle vs apparente » et le **cos φ mesuré** l'utilisent tel quel au lieu du modèle. Détecté automatiquement si son `unique_id` est `zlinky_one_active_power` ou son nom « Puissance active estimée » / « Estimated active power » — jamais une entité du ZLinky lui-même (l'`active_power` de Zigbee2MQTT est CCASN, une moyenne demi-horaire, pas une puissance instantanée) ; s'il est introuvable dans HA, une carte d'avertissement le signale et le modèle reste. |
+| `own_cards` | `true` \| `false` | `true` | *(v2.0)* Cartes **maison** de ZLinky One (`zlinky-hero-card` sur la vue d'ensemble, `zlinky-energy-card` sur la vue Énergie) : fournies par le module lui-même, elles ne demandent aucune carte tierce et ont le même rendu partout. `false` = l'assemblage de cartes tierces des versions 1.x (jauge, gros chiffre Mushroom, mini-graph, Plotly). |
+| `watts_curve` | `true` | Watts estimés d'après la courbe mesurée chez vous (VA → W, demi-heure par demi-heure). `false` revient au modèle v1.4 à puissance non active constante. |
 | `tempo_entity` | entity_id | — | Source alternative pour la couleur Tempo de **demain** dans le badge de repli (sans objet quand l'intégration RTE Tempo est détectée — elle prime). |
 | `prices.base` | €/kWh | — | Prix du kWh en tarif BASE. |
 | `prices.hc` / `prices.hp` | €/kWh | — | Prix Heures Creuses / Heures Pleines. |
@@ -159,6 +161,34 @@ views: []
 | `title` | texte | `Linky` | Titre du tableau de bord. |
 
 > 💡 Sans `prices`, ZLinky One utilise vos prix du tableau Énergie, puis la grille EDF Tarif Bleu (voir [Tarifs & coûts](#-tarifs--coûts)). Les cartes de coût ne sont émises que si des prix correspondant à votre tarif sont connus, et que les index EASF concernés disposent de statistiques long terme (`state_class: total_increasing`, le défaut Zigbee2MQTT). Un `prices` mal formé (valeur non numérique) désactive les coûts — carte d'avertissement, sans repli sur les autres sources. En tarif Heures Super Creuses (`hchp+`), seuls EASF01/02 sont valorisés (les cadrans 3-6 n'ont pas d'équivalent HC/HP simple) et la grille intégrée ne couvre pas cette option.
+
+## 🧩 Cartes maison (v2.0)
+
+Depuis la v2.0, ZLinky One dessine ses propres cartes : aucune dépendance à installer, thème clair ou sombre suivi automatiquement, mise en page adaptée au téléphone.
+
+| Carte | Vue | Ce qu'elle montre |
+|---|---|---|
+| `custom:zlinky-hero-card` | Vue d'ensemble | Puissance en direct, part de l'abonnement, consommation et coût depuis minuit, prix en cours, Tempo aujourd'hui et demain, courbe 24 h |
+| `custom:zlinky-energy-card` | Énergie | Aujourd'hui, hier, mois en cours, estimation de fin de mois, 30 jours par période tarifaire (kWh ou €) |
+| `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais |
+
+Les cartes sont posées par le tableau de bord ; elles sont aussi proposées dans le sélecteur de cartes de Home Assistant. `own_cards: false` rend l'assemblage Mushroom / mini-graph / Plotly de la v1.
+
+## 🔌 Relais du Linky
+
+Le compteur porte 8 relais que votre fournisseur ferme selon son calendrier (heures creuses, par exemple) :
+
+- **le relais 1 est le contact sec physique** (bornes C1-C2 du compteur), celui qui commande traditionnellement le chauffe-eau ;
+- **les relais 2 à 8 sont virtuels** : ils n'existent que dans la télé-information. Une automatisation peut les suivre pour piloter une prise, un contacteur ou une borne de recharge, sans tirer de câble.
+
+Deux modèles d'automatisation (blueprints) sont fournis dans `blueprints/automation/zlinky_one/` :
+
+- **`linky_relay_follow.yaml`** — recopie l'état d'un relais (1 à 8) sur un appareil, avec inversion possible ;
+- **`linky_off_peak.yaml`** — allume un appareil pendant les heures creuses annoncées par le compteur ; en Tempo, vous choisissez les couleurs autorisées.
+
+Pour les installer : *Paramètres → Automatisations et scènes → Blueprints → Importer un blueprint*, puis collez l'adresse du fichier sur GitHub.
+
+Le ZLinky relit les relais toutes les 10 minutes par défaut (option Zigbee2MQTT `measurement_poll_interval`). La période tarifaire, elle, est envoyée dès qu'elle change à partir du firmware 16 du ZLinky : pour un déclenchement à l'heure, préférez le blueprint « heures creuses ».
 
 ## 💶 Tarifs & coûts
 
@@ -311,6 +341,14 @@ views: []
 
 All options are optional; see the [configuration table](#%EF%B8%8F-options-de-configuration) above (option names are identical). Set `language: en` for English labels. Cost charts appear once prices are known: your `prices` option (for TEMPO: the six per-color HC/HP prices, plus `subscription_monthly`), else your Energy dashboard prices, else the EDF Tarif Bleu grid (see below).
 
+### Own cards (v2.0)
+
+Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-meter-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
+
+### Linky relays
+
+The meter carries 8 relays driven by your supplier's calendar. **Relay 1 is the physical dry contact** (terminals C1-C2); **relays 2 to 8 are virtual** and only exist in the tele-information, so an automation can follow them without any wiring. Two automation blueprints ship in `blueprints/automation/zlinky_one/`: `linky_relay_follow.yaml` (mirror a relay onto a device) and `linky_off_peak.yaml` (run a device during the off-peak hours announced by the meter, with a choice of Tempo colours). Relays are polled every 10 minutes by default; the tariff period is pushed on change from ZLinky firmware 16.
+
 ### Tariffs & costs
 
 The dashboard shows your **subscription** (Overview › My tariff › "My subscription": supplier · option · kVA, € per month and per year, current-period kWh price, price source and grid date), your **kWh prices** with the **current period highlighted** (chips in the Energy view, "My prices" table in the Meter view) and your **costs** — "Cost per day (7 d)" and "Estimated monthly cost" under Energy › My costs (both need Plotly). Everything comes from one price resolution, run when the dashboard is generated (4 s at most, in parallel with card detection, never blocking). Price sources, by priority — the first level that answers wins:
@@ -345,6 +383,8 @@ Grid corner cases: without a row for your PREF, only kWh prices that are identic
 |---|---|---|---|
 | `non_active_var` | `auto` \| number ≥ 0 (VAR) | `auto` | Non-active power N used to convert VA into W: `auto` = measured once on 3 days of history (cached 12 h in the browser), a number = fixed N (you know your home, or no usable history — the cos φ card says "fixed manually"), `0` = conversion disabled (W ≈ VA, no cos φ card). Anything else (`abc`, `-5`, `1e3`) is rejected: warning, back to `auto`. |
 | `active_power_entity` | entity_id | *auto* | An active-power sensor in **W** (the template sensor below, or any external meter) replaces the model in every card; cos φ becomes "measured" (P / S). Auto-detected when its `unique_id` is `zlinky_one_active_power` or its name is "Estimated active power" / "Puissance active estimée" — never one of the ZLinky's own entities (Zigbee2MQTT's `active_power` is CCASN, a half-hour mean, not instantaneous power); if the entity does not exist in HA, a warning card says so and the model stays. |
+| `own_cards` | `true` \| `false` | `true` | *(v2.0)* ZLinky One's **own** cards (`zlinky-hero-card` on the overview, `zlinky-energy-card` on the Energy view): shipped by the module itself, they need no third-party card and look the same everywhere. `false` = the 1.x assembly of third-party cards (gauge, Mushroom big number, mini-graph, Plotly). |
+| `watts_curve` | `true` | Watts estimated from the curve measured in your home (VA → W, half-hour by half-hour). `false` restores the v1.4 constant non-active power model. |
 
 **A genuine W sensor.** For watts everywhere (mini-graph-card, long-term history, Energy dashboard, automations), paste this template sensor into `configuration.yaml` — the "For curves in W" card of the *Power* view already shows it with **your** SINSTS entity and **your** N (replace `424` below):
 

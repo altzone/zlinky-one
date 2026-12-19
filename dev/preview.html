@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZLinky One — aperçu des cartes</title>
+<!--
+  Local preview of ZLinky One's own cards, outside Home Assistant.
+  Serve the repository root (python -m http.server 8765) and open
+  /dev/preview.html. Query: ?theme=light|dark, ?scene=tempo|rouge|base|nohist,
+  ?card=hero|energy|meter (default: all), ?rte=0 (Tempo colours from the meter only), ?w=1120,380 (card widths), ?lang=en
+-->
+<style>
+  html, body { margin: 0; }
+  body { font-family: Roboto, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; padding: 24px; }
+  body.dark { background: #111111; color: #e1e1e1; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+    --ha-card-background: #1c1c1c; --card-background-color: #1c1c1c; --divider-color: rgba(225, 225, 225, 0.12); }
+  body.light { background: #fafafa; color: #212121; --primary-text-color: #212121; --secondary-text-color: #727272;
+    --ha-card-background: #ffffff; --card-background-color: #ffffff; --divider-color: rgba(0, 0, 0, 0.12); }
+  .stage { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .col { min-width: 0; }
+  .col h2 { font-size: 12px; font-weight: 500; margin: 0 0 8px; color: var(--secondary-text-color); }
+</style>
+</head>
+<body class="dark">
+<div class="stage" id="stage"></div>
+<script type="module">
+import "../dist/zlinky-dashboard.js";
+import { SNAPSHOT, ENERGY } from "./snapshot.js";
+
+// Home Assistant's <ha-card>, reduced to what the cards rely on.
+customElements.define("ha-card", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;position:relative;
+      background:var(--ha-card-background,var(--card-background-color));border-radius:12px;
+      border:1px solid var(--divider-color);color:var(--primary-text-color)}</style><slot></slot>`;
+  }
+});
+
+const q = new URLSearchParams(location.search);
+const theme = q.get("theme") === "light" ? "light" : "dark";
+const scene = q.get("scene") || "tempo";
+document.body.className = theme;
+
+const E = (k) => `sensor.linky_${k}`;
+const iso = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); if (d < Date.now()) d.setDate(d.getDate() + 1); return d.toISOString(); };
+const state = (s, attributes = {}) => ({ state: String(s), attributes });
+const start = { easf01: 11363.897, easf02: 7421.196, easf03: 402.955, easf04: 967.153, easf05: 156.563, easf06: 276.622 };
+const now = { ...start, easf01: 11366.058, easf02: 7426.978 };
+if (scene === "rouge") { now.easf01 = start.easf01; now.easf02 = start.easf02; now.easf05 += 3.2; now.easf06 += 9.4; }
+const states = {
+  [E("sinsts")]: state(scene === "rouge" ? 5320 : 731, { unit_of_measurement: "VA" }),
+  [E("ltarf")]: state(scene === "rouge" ? "HP ROUGE" : scene === "base" ? "BASE" : "HP BLEU"),
+  [E("east")]: state(20596.395, { unit_of_measurement: "kWh" }),
+  // status register: a normal blue day / a red day above the contract with two relays closed
+  [E("stge")]: state(scene === "rouge" ? "0B3AD480" : "013AC401"),
+  [E("relais")]: state(scene === "rouge" ? 5 : 0),
+  "sensor.rte_tempo_couleur_actuelle": state(scene === "rouge" ? "Rouge" : "Bleu"),
+  "sensor.rte_tempo_prochaine_couleur": state(scene === "rouge" ? "Blanc" : "Bleu"),
+  "binary_sensor.rte_tempo_heures_creuses": state("off"),
+  "sensor.rte_tempo_heures_creuses_changement": state(iso(22)),
+};
+for (const k of Object.keys(now)) states[E(k)] = state(now[k], { unit_of_measurement: "kWh" });
+
+const hass = {
+  states,
+  themes: { darkMode: theme === "dark" },
+  config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+  async callWS(msg) {
+    if (msg.type === "recorder/statistics_during_period") return statistics(msg);
+    if (msg.type !== "history/history_during_period") throw new Error(`unmocked: ${msg.type}`);
+    const out = {};
+    const t0 = Date.parse(msg.start_time);
+    const t1 = Date.parse(msg.end_time);
+    for (const eid of msg.entity_ids) {
+      if (eid === E("sinsts")) {
+        if (scene === "nohist") { out[eid] = []; continue; }
+        const n = SNAPSHOT.max.length;
+        const step = (t1 - t0) / n;
+        const boost = scene === "rouge" ? 1.55 : 1;
+        out[eid] = SNAPSHOT.max.flatMap((mx, i) => {
+          if (mx === null) return [];
+          const mean = SNAPSHOT.mean[i];
+          const lu = (t0 + i * step) / 1000;
+          return [{ s: String(Math.round(mx * boost)), lu: lu + 10 }, { s: String(Math.round(Math.max(0, 2 * mean - mx) * boost)), lu: lu + 150 }];
+        });
+      } else {
+        const key = eid.replace("sensor.linky_", "");
+        out[eid] = [{ s: String(start[key]), lu: t0 / 1000 }];
+      }
+    }
+    return out;
+  },
+};
+
+// Daily / hourly statistics replayed so that the last day is today.
+function statistics(msg) {
+  if (scene === "nohist") return {};
+  if (msg.period === "5minute") {
+    // the hero's midnight baseline: the last 5-minute state before midnight
+    const out = {};
+    for (const id of msg.statistic_ids) {
+      const key = id.replace("sensor.linky_", "");
+      if (key in start) out[id] = [{ start: Date.parse(msg.end_time) - 300e3, state: start[key] }];
+    }
+    return out;
+  }
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const out = {};
+  if (msg.period === "hour") {
+    const first = midnight.getTime() - 7 * 24 * 3600e3;
+    out[msg.statistic_ids[0]] = ENERGY.hours.map((change, i) => ({ start: first + i * 3600e3, end: first + (i + 1) * 3600e3, change }));
+    return out;
+  }
+  const n = ENERGY.days[0].length;
+  const dayStart = (i) => { const d = new Date(midnight); d.setDate(d.getDate() - (n - 1 - i)); return d.getTime(); };
+  const tempoIds = ["easf01", "easf02", "easf03", "easf04", "easf05", "easf06"].map(E);
+  for (const eid of msg.statistic_ids) {
+    const k = tempoIds.indexOf(eid);
+    const series = k >= 0 ? ENERGY.days[k] : ENERGY.days[0].map((_, i) => ENERGY.days.reduce((a, d) => a + d[i], 0));
+    let state = Number(states[eid].state) - (k >= 0 ? 0 : 0);
+    const rows = [];
+    for (let i = n - 1; i >= 0; i--) {
+      rows.unshift({ start: dayStart(i), end: dayStart(i) + 24 * 3600e3, change: series[i], state });
+      state -= series[i];
+    }
+    out[eid] = rows;
+  }
+  return out;
+}
+
+const tempoConfig = {
+  type: "custom:zlinky-hero-card", lang: q.get("lang") === "en" ? "en" : "fr",
+  power: E("sinsts"), non_active_var: 414, pref_va: 6000, tariff: "tempo", period: E("ltarf"), total_index: E("east"),
+  tempo: { today: "sensor.rte_tempo_couleur_actuelle", tomorrow: "sensor.rte_tempo_prochaine_couleur",
+    hc: "binary_sensor.rte_tempo_heures_creuses", hc_change: "sensor.rte_tempo_heures_creuses_changement" },
+  indexes: { hc_bleu: E("easf01"), hp_bleu: E("easf02"), hc_blanc: E("easf03"), hp_blanc: E("easf04"), hc_rouge: E("easf05"), hp_rouge: E("easf06") },
+  prices: { hc_bleu: 0.1356, hp_bleu: 0.1654, hc_blanc: 0.1536, hp_blanc: 0.1921, hc_rouge: 0.1615, hp_rouge: 0.7295 },
+};
+const baseConfig = { type: "custom:zlinky-hero-card", lang: tempoConfig.lang, power: E("sinsts"), pref_va: 9000, tariff: "base",
+  period: E("ltarf"), indexes: { base: E("east") } };
+const config = scene === "base" ? baseConfig : tempoConfig;
+const energyConfig = scene === "base"
+  ? { type: "custom:zlinky-energy-card", lang: tempoConfig.lang, tariff: "base", indexes: { base: E("east") }, total_index: E("east") }
+  : { type: "custom:zlinky-energy-card", lang: tempoConfig.lang, tariff: "tempo", indexes: tempoConfig.indexes, prices: tempoConfig.prices,
+      total_index: E("east"), subscription_monthly: 15.5 };
+const meterConfig = { type: "custom:zlinky-meter-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo",
+  stge: E("stge"), relais: E("relais"), period: E("ltarf") };
+if (q.get("rte") === "0") { delete tempoConfig.tempo; tempoConfig.stge = E("stge"); }
+const which = q.get("card");
+if (scene === "base") { states[E("east")] = state(20596.395, { unit_of_measurement: "kWh" }); start.east = 20588.435; }
+
+const stage = document.getElementById("stage");
+const widths = (q.get("w") || "1120,380").split(",").map(Number);
+for (const w of widths) {
+  const col = document.createElement("div");
+  col.className = "col";
+  col.style.width = `${w}px`;
+  col.innerHTML = `<h2>${w} px</h2>`;
+  stage.append(col);
+  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig]]) {
+    if (which && !tag.includes(which)) continue;
+    const card = document.createElement(tag);
+    card.setConfig(conf);
+    card.style.marginBottom = "16px";
+    col.append(card);
+    card.hass = hass;
+  }
+}
+</script>
+</body>
+</html>

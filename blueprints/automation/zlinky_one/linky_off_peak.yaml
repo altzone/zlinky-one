@@ -1,0 +1,90 @@
+blueprint:
+  name: "ZLinky One — piloter un appareil pendant les heures creuses"
+  description: >-
+    Allume un appareil au début des heures creuses et l'éteint à leur fin,
+    d'après la période tarifaire que le compteur Linky annonce lui-même
+    (donnée `LTARF` du ZLinky, par exemple « HC BLEU » ou « HEURE CREUSE »).
+    Aucun service en ligne et aucun horaire à saisir : si votre fournisseur
+    déplace vos heures creuses, l'automatisation suit.
+
+
+    Avec l'option Tempo, vous pouvez exclure les jours rouges ou blancs : le
+    chauffe-eau ne chauffe alors que pendant les heures creuses des couleurs
+    choisies.
+
+
+    Le firmware 16 ou plus récent du ZLinky envoie le changement de période
+    dès qu'il se produit ; les firmwares plus anciens le relisent toutes les
+    10 minutes par défaut. Si le capteur est indisponible, rien n'est changé.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_off_peak.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    period_sensor:
+      name: Capteur de période tarifaire du ZLinky
+      description: L'entité Zigbee2MQTT qui porte la donnée LTARF (« current_price »).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    device_target:
+      name: Appareil à piloter
+      selector:
+        target:
+          entity:
+            - domain:
+                - switch
+                - light
+                - input_boolean
+    tempo_colors:
+      name: Couleurs Tempo autorisées
+      description: Sans effet hors option Tempo. Décochez une couleur pour ne pas allumer pendant ses heures creuses.
+      default:
+        - bleu
+        - blanc
+        - rouge
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Bleu
+              value: bleu
+            - label: Blanc
+              value: blanc
+            - label: Rouge
+              value: rouge
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input period_sensor
+  - trigger: homeassistant
+    event: start
+
+variables:
+  period_sensor: !input period_sensor
+  tempo_colors: !input tempo_colors
+  label: "{{ states(period_sensor) | lower }}"
+  known: "{{ label not in ['unknown', 'unavailable', 'none', ''] }}"
+  off_peak: "{{ 'hc' in label or 'creuse' in label }}"
+  color: >-
+    {{ 'bleu' if 'bleu' in label else 'blanc' if 'blanc' in label else 'rouge' if 'rouge' in label else '' }}
+  allowed: "{{ color == '' or color in tempo_colors }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ known }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ off_peak and allowed }}"
+    then:
+      - action: homeassistant.turn_on
+        target: !input device_target
+    else:
+      - action: homeassistant.turn_off
+        target: !input device_target
