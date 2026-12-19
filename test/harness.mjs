@@ -101,7 +101,7 @@ function makeHass(fixture) {
 
 /* ── v1.4b fetch / storage shims for the tariff grid ─────────────────────── */
 // fix round 1 (CI time-bomb): every price assertion runs against a FROZEN copy of
-// the grid (test/grid-frozen.json — never touched by update-tariffs.yml),
+// the grid (test/grid-frozen.json — never touched by tariffs.yml),
 // injected through fetch / cache / `io.bundled`. The LIVE file is only checked
 // for validity and for being in sync with the bundled block.
 const GRID = JSON.parse(readFileSync(join(here, "grid-frozen.json"), "utf8"));
@@ -2780,11 +2780,11 @@ for (const name of order) {
       assert(block.includes(h), `v14b CHANGELOG: 1.4.0 entry has a ${h} section`);
     }
     const wf = (n) => readFileSync(join(here, "..", ".github", "workflows", n), "utf8");
-    assert(wf("validate.yml").includes("sync_bundled_tariffs.py --check") && wf("release.yml").includes("sync_bundled_tariffs.py --check"),
-      "v14b CI: --check step in validate.yml and release.yml");
-    const upd = wf("update-tariffs.yml");
+    assert(wf("checks.yml").includes("sync_bundled_tariffs.py --check") && wf("release.yml").includes("sync_bundled_tariffs.py --check"),
+      "v14b CI: --check step in checks.yml and release.yml");
+    const upd = wf("tariffs.yml");
     assert(upd.includes("sync_bundled_tariffs.py") && upd.includes("node --check") && upd.includes("git add tariffs/ dist/zlinky-dashboard.js") &&
-      upd.includes("setup-node"), "v14b CI: update-tariffs.yml resyncs + syntax-checks the bundle");
+      upd.includes("setup-node"), "v14b CI: tariffs.yml resyncs + syntax-checks the bundle");
     const pkg14 = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
     assert(mod.VERSION === pkg14.version && changelog.includes(`## [${mod.VERSION}]`), "v14b: VERSION, package.json and the CHANGELOG heading must agree");
     // README (fr + en) documents every public option of KNOWN_OPTIONS, and only those.

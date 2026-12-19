@@ -2,7 +2,12 @@
 """Extract the EDF « Tarif Bleu » (tarif réglementé) price grid into tariffs/fr-edf-tarif-bleu.json.
 
 Source: the public PDF EDF republishes at a stable URL on every tariff change
-(1st February / 1st August typically). Requires `pdftotext` (poppler-utils).
+(1st February / 1st August typically). Requires `pdfminer.six` (pure Python:
+`pip install pdfminer.six`).
+
+The tables are read from the position of each word on the page, not from a
+text rendering of the layout: the result is the same on every platform and
+does not depend on how a converter aligns the columns.
 
 Usage:
   scripts/update_tariffs.py                 # fetch + parse + write if changed (exit 0)
@@ -11,17 +16,19 @@ Usage:
 
 The parser is deliberately strict: any deviation from the expected table shape
 (row counts, kVA ladders, price plausibility) aborts with exit 2 and leaves the
-JSON untouched — a bad grid must never reach users.
+JSON untouched — a bad grid must never reach users. Under GitHub Actions the
+reason is also emitted as an `::error::` annotation.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import json
+import os
 import re
-import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -37,7 +44,17 @@ MONTHS = {
 KVA_BASE = [3, 6, 9, 12, 15, 18, 24, 30, 36]
 KVA_HCHP = [3, 6, 9, 12, 15, 18, 24, 30, 36]
 KVA_TEMPO = [6, 9, 12, 15, 18, 24, 30, 36]
-NUM = re.compile(r"\d+(?:,\d+)?")
+INT = re.compile(r"\d+")
+DEC = re.compile(r"\d+,\d+")
+ROW_TOLERANCE = 4.0  # points; table rows are about 13 pt apart
+
+
+def fail(msg: str) -> "NoReturn":  # noqa: F821
+    """Abort with exit 2; the reason goes to stderr and, on CI, to an annotation."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        print(f"::error title=update_tariffs::{msg}")
+    print(msg, file=sys.stderr)
+    raise SystemExit(2)
 
 
 def eur(cts: str) -> float:
@@ -50,97 +67,178 @@ def money(s: str) -> float:
 
 
 def fetch_pdf(dest: Path) -> None:
-    req = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "Mozilla/5.0 (zlinky-one tariff updater)"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read()
+    req = urllib.request.Request(SOURCE_URL, headers={
+        "User-Agent": "Mozilla/5.0 (zlinky-one tariff updater)",
+        "Accept": "application/pdf,*/*;q=0.8",
+        "Accept-Language": "fr-FR,fr;q=0.9",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+    except urllib.error.HTTPError as err:
+        fail(f"download refused: HTTP {err.code} {err.reason}")
+    except (urllib.error.URLError, TimeoutError, OSError) as err:
+        fail(f"download failed: {getattr(err, 'reason', err)}")
     if not data.startswith(b"%PDF"):
-        sys.exit("downloaded file is not a PDF")
+        fail("downloaded file is not a PDF")
     dest.write_bytes(data)
 
 
-def pdf_text(pdf: Path) -> str:
-    return subprocess.run(["pdftotext", "-layout", str(pdf), "-"], check=True, capture_output=True, text=True).stdout
+def pdf_words(pdf: Path):
+    """Every word of the PDF with its position: (lines, words).
+
+    `lines` is the text of each line, top to bottom; `words` is a list of
+    dicts {page, line, x0, x1, y, text} in reading order, `y` measured from
+    the top of the page."""
+    try:
+        from pdfminer.high_level import extract_pages
+        from pdfminer.layout import LAParams, LTChar, LTTextLine
+    except ImportError:
+        fail("pdfminer.six is missing: pip install pdfminer.six")
+    lines, words = [], []
+    for pno, page in enumerate(extract_pages(str(pdf), laparams=LAParams(char_margin=0.5, word_margin=0.1, boxes_flow=None))):
+        found = []
+
+        def walk(obj):
+            if isinstance(obj, LTTextLine):
+                found.append(obj)
+            elif hasattr(obj, "__iter__"):
+                for child in obj:
+                    walk(child)
+
+        walk(page)
+        found.sort(key=lambda ln: (-ln.y1, ln.x0))
+        for ln in found:
+            lines.append(" ".join(ln.get_text().split()))
+            cur = None
+            for ch in ln:
+                text = ch.get_text() if isinstance(ch, LTChar) else " "
+                if not text.strip():
+                    cur = None
+                    continue
+                if cur is None:
+                    cur = {"page": pno, "line": len(lines) - 1, "x0": ch.x0, "x1": ch.x1, "y": page.height - ln.y1, "text": ""}
+                    words.append(cur)
+                cur["text"] += text
+                cur["x1"] = ch.x1
+    return lines, words
 
 
-def parse_date(text: str) -> str:
-    m = re.search(r"Applicable au\s+(\d{1,2})(?:er)?\s+([A-Za-zéû]+)\s+(\d{4})", text)
+def parse_date(lines) -> str:
+    m = re.search(r"Applicable au\s+(\d{1,2})(?:er)?\s+([A-Za-zéû]+)\s+(\d{4})", "\n".join(lines))
     if not m:
-        sys.exit("applicable date not found")
+        fail("applicable date not found")
     day, month, year = int(m.group(1)), MONTHS.get(m.group(2).lower()), int(m.group(3))
     if not month:
-        sys.exit(f"unknown month {m.group(2)!r}")
+        fail(f"unknown month {m.group(2)!r}")
     return dt.date(year, month, day).isoformat()
 
 
-def block(text: str, start: str, end: str) -> list[str]:
-    i = text.find(start)
-    if i < 0:
-        sys.exit(f"section {start!r} not found")
-    j = text.find(end, i + len(start))
-    if j < 0:
-        sys.exit(f"section end {end!r} not found")
-    return text[i:j].splitlines()
+def heading(words, *names):
+    """The table heading « Option <names…> »: its page, top and horizontal centre."""
+    for i, w in enumerate(words):
+        nxt = words[i + 1:i + 1 + len(names) + 1]
+        if w["text"] != "Option" or [n["text"] for n in nxt[:len(names)]] != list(names) or any(n["line"] != w["line"] for n in nxt[:len(names)]):
+            continue
+        last = nxt[len(names)] if len(nxt) > len(names) and nxt[len(names)]["line"] == w["line"] and nxt[len(names)]["text"].startswith("(") else nxt[len(names) - 1]
+        return {"page": w["page"], "y": w["y"], "x": (w["x0"] + last["x1"]) / 2}
+    fail(f"section 'Option {' '.join(names)}' not found")
 
 
-def parse_base_hchp(text: str):
-    """Base and Heures Creuses tables sit side by side in the layout; split the
-    line at the visual gutter (column 88) and parse each half independently."""
-    lines = block(text, "Option Base (TTC)", "Option Tempo (TTC)")
+def table_rows(words, page, top, bottom, ladder):
+    """Rows of the tables lying between two heights of a page.
+
+    Words are grouped into visual rows, each row is cut at every bare integer
+    that is a contract power, and a group is kept as (kVA, [figures], centre)
+    when the power is followed by decimal figures only."""
+    nums = sorted((w for w in words if w["page"] == page and top < w["y"] < bottom and (INT.fullmatch(w["text"]) or DEC.fullmatch(w["text"]))), key=lambda w: w["y"])
+    rows, cur = [], []
+    for w in nums:
+        if cur and w["y"] - cur[0]["y"] > ROW_TOLERANCE:
+            rows.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        rows.append(cur)
+    out = []
+    for row in rows:
+        group = None
+        for w in sorted(row, key=lambda w: w["x0"]):
+            if INT.fullmatch(w["text"]):
+                group = [w] if int(w["text"]) in ladder else None
+                if group:
+                    out.append(group)
+            elif group is not None:
+                group.append(w)
+    return [(int(g[0]["text"]), [w["text"] for w in g[1:]], (g[0]["x0"] + g[-1]["x1"]) / 2) for g in out if len(g) > 1]
+
+
+def parse_base_hchp(words):
+    """Base and Heures Creuses tables sit side by side: a row belongs to the
+    table whose heading is the nearest above it."""
+    h_base, h_hchp, h_tempo = heading(words, "Base"), heading(words, "Heures", "Creuses"), heading(words, "Tempo")
+    if not (h_base["page"] == h_hchp["page"] == h_tempo["page"]) or not (max(h_base["y"], h_hchp["y"]) < h_tempo["y"]):
+        fail("unexpected page layout: Base / Heures Creuses must sit above Tempo on one page")
     base, hchp = {}, {}
-    for ln in lines:
-        left, right = ln[:88], ln[88:]
-        lt, rt = NUM.findall(left), NUM.findall(right)
-        if len(lt) >= 3 and lt[0].isdigit() and int(lt[0]) in KVA_BASE:
-            base[int(lt[0])] = {"subscription_eur_month": money(lt[1]), "kwh_eur": {"BASE": eur(lt[2])}}
-        if len(rt) >= 4 and rt[0].isdigit() and int(rt[0]) in KVA_HCHP:
-            hchp[int(rt[0])] = {"subscription_eur_month": money(rt[1]), "kwh_eur": {"HP": eur(rt[2]), "HC": eur(rt[3])}}
+    for kva, figs, x in table_rows(words, h_base["page"], min(h_base["y"], h_hchp["y"]), h_tempo["y"], set(KVA_BASE) | set(KVA_HCHP)):
+        left = abs(x - h_base["x"]) < abs(x - h_hchp["x"])
+        table, want = (base, 2) if left else (hchp, 3)
+        if len(figs) != want or kva in table:
+            fail(f"{'BASE' if left else 'HCHP'} {kva} kVA: unexpected row {figs}")
+        if left:
+            table[kva] = {"subscription_eur_month": money(figs[0]), "kwh_eur": {"BASE": eur(figs[1])}}
+        else:
+            table[kva] = {"subscription_eur_month": money(figs[0]), "kwh_eur": {"HP": eur(figs[1]), "HC": eur(figs[2])}}
     return base, hchp
 
 
-def parse_tempo(text: str):
-    lines = block(text, "Option Tempo (TTC)", "Majoration")
+def parse_tempo(words):
+    h = heading(words, "Tempo")
+    end = min((w["y"] for w in words if w["page"] == h["page"] and w["y"] > h["y"] and w["text"].startswith("Majoration")), default=None)
+    if end is None:
+        fail("section end 'Majoration' not found")
     tempo = {}
-    for ln in lines:
-        t = NUM.findall(ln)
-        if len(t) >= 8 and t[0].isdigit() and int(t[0]) in KVA_TEMPO:
-            tempo[int(t[0])] = {
-                "subscription_eur_month": money(t[1]),
-                "kwh_eur": {
-                    "HC_BLEU": eur(t[2]), "HP_BLEU": eur(t[3]),
-                    "HC_BLANC": eur(t[4]), "HP_BLANC": eur(t[5]),
-                    "HC_ROUGE": eur(t[6]), "HP_ROUGE": eur(t[7]),
-                },
-            }
+    for kva, figs, _x in table_rows(words, h["page"], h["y"], end - ROW_TOLERANCE / 2, set(KVA_TEMPO)):
+        if len(figs) != 7 or kva in tempo:
+            fail(f"TEMPO {kva} kVA: unexpected row {figs}")
+        tempo[kva] = {
+            "subscription_eur_month": money(figs[0]),
+            "kwh_eur": {
+                "HC_BLEU": eur(figs[1]), "HP_BLEU": eur(figs[2]),
+                "HC_BLANC": eur(figs[3]), "HP_BLANC": eur(figs[4]),
+                "HC_ROUGE": eur(figs[5]), "HP_ROUGE": eur(figs[6]),
+            },
+        }
     return tempo
 
 
 def validate(name: str, table: dict, ladder: list[int]) -> None:
     if sorted(table) != ladder:
-        sys.exit(f"{name}: kVA ladder mismatch {sorted(table)} != {ladder}")
+        fail(f"{name}: kVA ladder mismatch {sorted(table)} != {ladder}")
     prev_sub = 0.0
     for kva in ladder:
         row = table[kva]
         if not (5.0 <= row["subscription_eur_month"] <= 200.0) or row["subscription_eur_month"] <= prev_sub:
-            sys.exit(f"{name} {kva} kVA: implausible subscription {row['subscription_eur_month']}")
+            fail(f"{name} {kva} kVA: implausible subscription {row['subscription_eur_month']}")
         prev_sub = row["subscription_eur_month"]
         for k, v in row["kwh_eur"].items():
             if not (0.05 <= v <= 1.50):
-                sys.exit(f"{name} {kva} kVA: implausible kWh price {k}={v}")
+                fail(f"{name} {kva} kVA: implausible kWh price {k}={v}")
     if name == "TEMPO":
         r = table[6]["kwh_eur"]
         if not (r["HC_BLEU"] < r["HC_BLANC"] < r["HC_ROUGE"] and r["HP_BLEU"] < r["HP_BLANC"] < r["HP_ROUGE"]):
-            sys.exit("TEMPO: color ordering violated")
+            fail("TEMPO: color ordering violated")
     if name == "HCHP":
         for kva in ladder:
             r = table[kva]["kwh_eur"]
             if not r["HC"] < r["HP"]:
-                sys.exit(f"HCHP {kva} kVA: HC >= HP")
+                fail(f"HCHP {kva} kVA: HC >= HP")
 
 
-def build(text: str) -> dict:
-    applicable = parse_date(text)
-    base, hchp = parse_base_hchp(text)
-    tempo = parse_tempo(text)
+def build(lines, words) -> dict:
+    applicable = parse_date(lines)
+    base, hchp = parse_base_hchp(words)
+    tempo = parse_tempo(words)
     validate("BASE", base, KVA_BASE)
     validate("HCHP", hchp, KVA_HCHP)
     validate("TEMPO", tempo, KVA_TEMPO)
@@ -178,7 +276,7 @@ def main() -> int:
         pdf = args.pdf or Path(td) / "grille.pdf"
         if not args.pdf:
             fetch_pdf(pdf)
-        grid = build(pdf_text(pdf))
+        grid = build(*pdf_words(pdf))
 
     grid["extracted_at"] = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     if args.check:

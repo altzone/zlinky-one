@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, "v[0-9]*"]
   pull_request:
   schedule:
     # Weekly run keeps the HACS validation fresh against hacs/action updates.

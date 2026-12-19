@@ -4,7 +4,10 @@ name: Update tariffs
 # price grid (PDF). The dashboard reads this file at runtime straight from the
 # repository, so a tariff change reaches every installation without a release.
 # The extractor is strict (see scripts/update_tariffs.py): any parsing doubt
-# fails the job and nothing is committed.
+# fails the job and nothing is committed; the reason shows as an annotation
+# on the run. A push that touches the extractor or this file runs it in
+# check mode (download + parse, nothing written), so a broken extractor is
+# seen at once and not on a Monday three weeks later.
 
 on:
   schedule:
@@ -12,6 +15,10 @@ on:
     # a weekly check catches them within days.
     - cron: "17 6 * * 1"
   workflow_dispatch:
+  push:
+    paths:
+      - scripts/update_tariffs.py
+      - .github/workflows/tariffs.yml
 
 permissions:
   contents: write
@@ -33,14 +40,19 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install poppler (pdftotext)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pdfminer.six
+        run: python3 -m pip install --quiet "pdfminer.six>=20231228"
 
       - name: Extract grid
-        run: python3 scripts/update_tariffs.py
+        run: python3 scripts/update_tariffs.py ${{ github.event_name == 'push' && '--check' || '' }}
 
       # The JS embeds an offline copy of the grid (BUNDLED_TARIFFS); resync it
-      # so validate.yml's `--check` stays green on the bot commit. Users get
+      # so checks.yml's `--check` stays green on the bot commit. Users get
       # the new prices at runtime through the fetch anyway (24 h cache).
       - name: Sync bundled snapshot into the JS
         run: python3 scripts/sync_bundled_tariffs.py
@@ -51,6 +63,7 @@ jobs:
           node --check "$RUNNER_TEMP/zlinky-dashboard.check.mjs"
 
       - name: Commit if changed
+        if: github.event_name != 'push'
         run: |
           if git diff --quiet -- tariffs/ dist/; then
             echo "tariffs unchanged"

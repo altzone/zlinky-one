@@ -4,7 +4,7 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
-[![Validation](https://github.com/altzone/zlinky-one/actions/workflows/validate.yml/badge.svg)](https://github.com/altzone/zlinky-one/actions/workflows/validate.yml)
+[![Validation](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml/badge.svg)](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml)
 
 **ZLinky One** est une *stratégie* Lovelace pour Home Assistant qui génère automatiquement un tableau de bord complet pour votre compteur **Linky**, lu via le module **[LiXee ZLinky_TIC](https://lixee.fr/produits/33-zlinky_tic.html)** et **Zigbee2MQTT**. Zéro YAML à écrire, zéro entité à recopier : la stratégie découvre votre ZLinky dans le registre d'appareils, résout toutes les entités et construit les vues adaptées à **votre** installation — puis se régénère à chaque ouverture, donc chaque mise à jour s'applique instantanément.
 
@@ -214,9 +214,9 @@ Cas particuliers de la grille : sans ligne pour votre puissance souscrite (PREF 
 
 **Options** (détail dans la [table](#%EF%B8%8F-options-de-configuration)) : `supplier` (`auto` | `edf_trv` | `other`) dit si la grille peut être utilisée ; `tariff_source` (`auto` | `bundled` | `off`) dit d'où elle vient (`bundled` = aucun accès réseau) ; `tariff_url` remplace l'URL du JSON par celle d'un fork ou d'un miroir (URL `http(s)://` absolue, joignable depuis le navigateur ; le cache est propre à chaque URL, la copie embarquée reste le repli).
 
-**Mise à jour de la grille (Action GitHub hebdomadaire).** Chaque lundi à 06:17 UTC — et à la demande via *Run workflow* — [`update-tariffs.yml`](.github/workflows/update-tariffs.yml) :
+**Mise à jour de la grille (Action GitHub hebdomadaire).** Chaque lundi à 06:17 UTC — et à la demande via *Run workflow* — [`tariffs.yml`](.github/workflows/tariffs.yml) :
 
-1. `scripts/update_tariffs.py` télécharge le PDF public EDF « Grille de prix Tarif Bleu », l'extrait avec `pdftotext` et écrit `tariffs/fr-edf-tarif-bleu.json` (schéma 1 : options BASE / HCHP / TEMPO × puissance souscrite, abonnement €/mois et €/kWh TTC, date d'application). L'extraction est **stricte** : au moindre doute le job échoue et rien n'est publié.
+1. `scripts/update_tariffs.py` télécharge le PDF public EDF « Grille de prix Tarif Bleu », l'extrait avec `pdfminer.six` (position de chaque mot sur la page) et écrit `tariffs/fr-edf-tarif-bleu.json` (schéma 1 : options BASE / HCHP / TEMPO × puissance souscrite, abonnement €/mois et €/kWh TTC, date d'application). L'extraction est **stricte** : au moindre doute le job échoue et rien n'est publié.
 2. `scripts/sync_bundled_tariffs.py` recopie la grille dans `dist/zlinky-dashboard.js` entre les marqueurs `/* @tariffs-start */` et `/* @tariffs-end */` (`BUNDLED_TARIFFS`).
 3. `node --check` valide le module, puis le bot commite `tariffs/` + `dist/zlinky-dashboard.js` sur `main` (« tariffs: EDF Tarif Bleu grid applicable from *date* (+ bundled snapshot) ») — seulement si quelque chose a changé.
 
@@ -371,7 +371,7 @@ Grid corner cases: without a row for your PREF, only kWh prices that are identic
 | `tariff_source` | `auto` \| `bundled` \| `off` | `auto` | `auto`: repository grid (4 s fetch, 24 h cache) then bundled snapshot; `bundled`: snapshot only (no network access); `off`: no grid at all. |
 | `tariff_url` | absolute `http(s)://` URL | GitHub repo | Grid JSON URL (schema 1) for forks / mirrors, e.g. `https://<your-ha>/local/zlinky/tariffs.json` for a file under `config/www/`. Relative paths (`/local/…`) or invalid values are ignored (warning) and the default URL is used; the file must be reachable **from the browser** (CORS). The cache is per URL; the bundled snapshot stays the fallback. |
 
-**Weekly grid update.** Every Monday at 06:17 UTC (and on demand) the [`update-tariffs.yml`](.github/workflows/update-tariffs.yml) Action runs `scripts/update_tariffs.py` (downloads the public EDF PDF, `pdftotext`, strict extraction — any doubt fails the job and nothing is committed → `tariffs/fr-edf-tarif-bleu.json`, schema 1), then `scripts/sync_bundled_tariffs.py` (copies the grid into `dist/zlinky-dashboard.js` between `/* @tariffs-start */` and `/* @tariffs-end */`), `node --check`, and commits `tariffs/` + `dist/zlinky-dashboard.js` on `main` when something changed. Since the dashboard fetches the JSON straight from `main`, a tariff change reaches every installation within 24 h **without a release**; the bundled snapshot follows with the next HACS update. `sync_bundled_tariffs.py --check` runs in CI (`validate.yml`, `release.yml`) and fails when the JSON and the snapshot diverge.
+**Weekly grid update.** Every Monday at 06:17 UTC (and on demand) the [`tariffs.yml`](.github/workflows/tariffs.yml) Action runs `scripts/update_tariffs.py` (downloads the public EDF PDF, reads it with `pdfminer.six`, strict extraction — any doubt fails the job and nothing is committed → `tariffs/fr-edf-tarif-bleu.json`, schema 1), then `scripts/sync_bundled_tariffs.py` (copies the grid into `dist/zlinky-dashboard.js` between `/* @tariffs-start */` and `/* @tariffs-end */`), `node --check`, and commits `tariffs/` + `dist/zlinky-dashboard.js` on `main` when something changed. Since the dashboard fetches the JSON straight from `main`, a tariff change reaches every installation within 24 h **without a release**; the bundled snapshot follows with the next HACS update. `sync_bundled_tariffs.py --check` runs in CI (`validate.yml`, `release.yml`) and fails when the JSON and the snapshot diverge.
 
 ### Watts and power factor
 

@@ -3,6 +3,12 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Corrigé
+
+- **Mise à jour hebdomadaire de la grille EDF** — l'action n'avait jamais abouti sur GitHub. L'extracteur lit maintenant la position de chaque mot du PDF (`pdfminer.six`, Python pur) au lieu d'un rendu texte dont l'alignement variait d'un outil à l'autre ; en cas d'échec, la raison apparaît en annotation sur l'exécution, et toute modification de l'extracteur le relance en mode vérification. Les deux actions planifiées, désactivées par GitHub pour inactivité, repartent sous de nouveaux noms (`tariffs.yml`, `checks.yml`).
+
 ## [2.0.0-beta.2] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté
