@@ -3,6 +3,15 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.10] — 2026-12-19 — « Cartes maison »
+
+### Corrigé
+
+Constat sur un compteur réel : le pic que retient le compteur (`SMAXSN`) est plus bas que les pointes brèves relevées par le module sur `SINSTS` (2 580 VA retenus un jour où la courbe est montée à 3 404 VA).
+
+- **Carte « Ma puissance », pics et courbe.** Les tuiles « Pic du jour » et « Pic de la veille » semblaient contredire la courbe placée dessous. Une ligne dit désormais d'où viennent les pics : « Pics retenus par le compteur : une pointe brève de la courbe peut monter plus haut. »
+- **Triphasé, pic total trop sévère.** Depuis la beta.9 le pic total est lu sur les relevés du module, donc avec leurs pointes brèves : l'abonnement pouvait paraître « juste » sans l'être pour le compteur. Le pic total est maintenant plafonné par la **somme des pics par phase** du compteur (`SMAXSN1` + `SMAXSN2` + `SMAXSN3`, et leurs valeurs de la veille), que le total n'a pas pu dépasser. Le verdict sur l'abonnement porte sur les jours où les trois pics sont connus (l'historique de Home Assistant, dix jours par défaut).
+
 ## [2.0.0-beta.9] — 2026-12-19 — « Cartes maison »
 
 ### Corrigé

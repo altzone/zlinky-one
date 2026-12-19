@@ -74,6 +74,10 @@ if (scene === "tri") {
   states[E("sinsti")] = state(1210, { unit_of_measurement: "VA" });
   states[E("umoy2")] = state(240, { unit_of_measurement: "V" });
   states[E("umoy3")] = state(234, { unit_of_measurement: "V" });
+  // the meter's per-phase peaks, today's and yesterday's: their sum sits under the spikes of the readings
+  for (const [k, v] of [["smaxsn1", 2480], ["smaxsn2", 2210], ["smaxsn3", 1930], ["smaxsn1_1", 2390], ["smaxsn2_1", 2150], ["smaxsn3_1", 1820]]) {
+    states[E(k)] = state(v, { unit_of_measurement: "VA" });
+  }
 }
 
 const hass = {
@@ -118,6 +122,11 @@ const hass = {
         // daily peaks seen on the real meter (17 to 19 Dec), padded with plausible earlier days
         const peaks = scene === "rouge" ? [4100, 3900, 5200, 4700, 5400, 4300, 5100, 4800] : [2650, 2980, 2420, 3310, 2870, 2090, 3400, 3150];
         out[eid] = peaks.map((v, i) => ({ s: String(v), lu: (t1 - (peaks.length - 1 - i) * 864e5) / 1000 - 3600 }));
+      } else if (/smaxsn[123]_1$/.test(eid)) {
+        // per-phase peaks of the last days: the last value is yesterday's
+        const base = { 1: 2390, 2: 2150, 3: 1820 }[eid.slice(-3, -2)];
+        const drift = [-160, 90, -240, 130, -60, 40, 170, 0];
+        out[eid] = drift.map((d, i) => ({ s: String(base + d), lu: (t1 - (drift.length - 1 - i) * 864e5) / 1000 - 3600 }));
       } else if (eid === E("umoy1") || eid === E("umoy2") || eid === E("umoy3")) {
         const shift = eid === E("umoy2") ? 3 : eid === E("umoy3") ? -4 : 0;
         out[eid] = Array.from({ length: 240 }, (_, i) => ({ s: String(shift + 236 + ((i * 7) % 6) + (scene === "rouge" && i % 97 === 0 ? 19 : 0)), lu: (t1 - (240 - i) * 3600e3) / 1000 }));
@@ -250,7 +259,10 @@ if (scene === "tri") {
   tempoConfig.injected = E("sinsti");
   tempoConfig.pref_va = 12000;
   compareConfig.producer = true;
-  for (const c of [insightsConfig, powerConfig]) { delete c.peak_today; delete c.peak_prev; c.peak_stats = E("sinsts"); c.pref_va = 12000; }
+  for (const c of [insightsConfig, powerConfig]) {
+    delete c.peak_today; delete c.peak_prev; c.peak_stats = E("sinsts"); c.pref_va = 12000;
+    if (q.get("cap") !== "0") Object.assign(c, { peak_phases_today: ["smaxsn1", "smaxsn2", "smaxsn3"].map(E), peak_phases_prev: ["smaxsn1_1", "smaxsn2_1", "smaxsn3_1"].map(E) });
+  }
   Object.assign(insightsConfig, { voltage_phases: [E("umoy2"), E("umoy3")], producer: true });
   delete powerConfig.voltage; delete powerConfig.current;
 }

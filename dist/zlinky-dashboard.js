@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.9";
+export const VERSION = "2.0.0-beta.10";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -5327,6 +5327,9 @@ export const HERO_I18N = {
     p_7d: "7 j",
     p_peak_today: "Pic du jour",
     p_peak_prev: "Pic de la veille",
+    p_peak_note_meter: "Pics retenus par le compteur : une pointe brève de la courbe peut monter plus haut.",
+    p_peak_note_total: "Pics de la puissance totale des trois phases, relevés par le module.",
+    p_peak_note_total_capped: "Pics de la puissance totale des trois phases : estimés d'après les relevés du module, sans dépasser la somme des pics par phase du compteur.",
     p_last_slot: "Dernière demi-heure",
     p_voltage: "Tension",
     p_of_contract: "{pct} % de l'abonnement",
@@ -5349,6 +5352,7 @@ export const HERO_I18N = {
     i_standby_night: "Talon de veille : {w} W la nuit",
     i_standby_night_detail: "Mesuré entre minuit et 5 h, quand rien n'est produit (médiane sur {days} nuits). En journée, votre production en couvre une partie : le coût annuel n'est pas extrapolé.",
     i_fit_total: "En triphasé, le compteur ne publie qu'un pic par phase : ce pic est celui de la puissance totale relevée par le module.",
+    i_fit_total_capped: "En triphasé, le compteur ne publie qu'un pic par phase : le pic total est estimé d'après les relevés du module, sans dépasser la somme des trois pics par phase.",
     i_volt_phases: "Les trois phases sont suivies.",
     c_note_producer: "Seule l'électricité soutirée au réseau est comptée ; la vente de votre production n'entre pas dans ce calcul.",
     i_fit_ok: "Abonnement {kva} kVA adapté",
@@ -5528,6 +5532,9 @@ export const HERO_I18N = {
     p_7d: "7 d",
     p_peak_today: "Today's peak",
     p_peak_prev: "Yesterday's peak",
+    p_peak_note_meter: "Peaks as kept by the meter: a brief spike on the chart can go higher.",
+    p_peak_note_total: "Peaks of the total power of the three phases, as read by the module.",
+    p_peak_note_total_capped: "Peaks of the total power of the three phases: estimated from the module's readings, never above the sum of the meter's per-phase peaks.",
     p_last_slot: "Last half-hour",
     p_voltage: "Voltage",
     p_of_contract: "{pct} % of the contract",
@@ -5550,6 +5557,7 @@ export const HERO_I18N = {
     i_standby_night: "Standby load: {w} W at night",
     i_standby_night_detail: "Measured between midnight and 05:00, when nothing is produced (median over {days} nights). During the day your own production covers part of it, so no yearly cost is extrapolated.",
     i_fit_total: "A three-phase meter only publishes one peak per phase: this is the peak of the total power read by the module.",
+    i_fit_total_capped: "A three-phase meter only publishes one peak per phase: the total peak is estimated from the module's readings, never above the sum of the three per-phase peaks.",
     i_volt_phases: "All three phases are watched.",
     c_note_producer: "Only the electricity drawn from the grid is counted; what you sell is not part of this calculation.",
     i_fit_ok: "The {kva} kVA contract fits",
@@ -6405,6 +6413,51 @@ export function dailyMaxFromStats(rows, timeZone) {
   return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([start, max]) => ({ start, max }));
 }
 
+/** Peak of the total of a three-phase meter, held under the sum of the
+ *  meter's three per-phase peaks. The module's readings catch brief spikes
+ *  the meter does not keep whole, and the total can never have peaked above
+ *  what the three phases peaked at, added up. Without the three peaks the
+ *  reading is returned as it is. */
+export function capTotalPeak(total, phasePeaks) {
+  const v = heroNum(total);
+  if (v === null) return null;
+  const parts = Array.isArray(phasePeaks) ? phasePeaks.map(heroNum) : [];
+  if (parts.length !== 3 || parts.some((p) => p === null || p < 0)) return v;
+  const sum = parts[0] + parts[1] + parts[2];
+  return sum > 0 ? Math.min(v, sum) : v;
+}
+
+/** Per local day, the three per-phase peaks, from the histories of the three
+ *  "yesterday's maximum" entities (SMAXSN1-1, 2-1, 3-1): Map of local
+ *  midnight (ms) to `[p1, p2, p3]`. The last value seen on a day is the peak
+ *  of the day before; a day is kept when the three phases are known. */
+export function phasePeaksByDay(histories, timeZone) {
+  const out = new Map();
+  if (!Array.isArray(histories) || histories.length !== 3) return out;
+  const maps = histories.map((rows) => {
+    const byDay = new Map();
+    for (const r of rows || []) {
+      const v = heroNum(r && r.s);
+      const ts = Number(r && (r.lu ?? r.lc)) * 1000;
+      if (v === null || v < 0 || !Number.isFinite(ts)) continue;
+      byDay.set(energyDayStart(energyDayStart(ts, timeZone) - 12 * 3600e3, timeZone), v);
+    }
+    return byDay;
+  });
+  for (const day of maps[0].keys()) {
+    if (maps.every((m) => m.has(day))) out.set(day, maps.map((m) => m.get(day)));
+  }
+  return out;
+}
+
+/** The entities of the three per-phase peaks, today's and yesterday's, when
+ *  the meter exposes all three. */
+function triPeakPhases(m) {
+  const today = [m.active_power_max, m.active_power_max_ph_b, m.active_power_max_ph_c];
+  const prev = [m.drawn_v_a_max_n1, m.drawn_v_a_max_n1_p2, m.drawn_v_a_max_n1_p3];
+  return { today: today.every(Boolean) ? today : null, prev: prev.every(Boolean) ? prev : null };
+}
+
 /** Does the contract fit the peaks? `verdict`: "over" (a peak above the
  *  contract), "tight" (≥ 85 %), "lower" (a week or more of peaks that fit
  *  80 % of the next contract down — 6 kVA is the floor outside Base), "ok". */
@@ -6458,8 +6511,12 @@ export function insightsCardConfig(ctx) {
   if (m.active_power) card.load = m.active_power;
   if (d.isTri) {
     // three-phase: SMAXSN1 / SMAXSN1-1 are the peaks of phase 1 alone, not to
-    // be held against the whole contract — the total comes from statistics
+    // be held against the whole contract — the total comes from statistics,
+    // held under the sum of the three per-phase peaks
     card.peak_stats = d.powerEntity;
+    const ph = triPeakPhases(m);
+    if (ph.today) card.peak_phases_today = ph.today;
+    if (ph.prev) card.peak_phases_prev = ph.prev;
     const others = [
       m.average_rms_voltage_measure_period_ph_b ?? m.rms_voltage_ph_b,
       m.average_rms_voltage_meas_period_ph_c ?? m.rms_voltage_ph_c,
@@ -6516,8 +6573,12 @@ export function powerCardConfig(ctx) {
   if (m.active_power) card.load = m.active_power;
   if (d.isTri) {
     // three-phase: the meter's own peaks are per phase; the two tiles show the
-    // peak of the total, read from the statistics of the total power
+    // peak of the total, read from the statistics of the total power and
+    // held under the sum of the three per-phase peaks
     card.peak_stats = d.powerEntity;
+    const ph = triPeakPhases(m);
+    if (ph.today) card.peak_phases_today = ph.today;
+    if (ph.prev) card.peak_phases_prev = ph.prev;
   } else {
     if (m.active_power_max) card.peak_today = m.active_power_max;
     if (m.drawn_v_a_max_n1) card.peak_prev = m.drawn_v_a_max_n1;
@@ -8244,7 +8305,7 @@ ha-card { background-image: none; }
         data.load = null;
       }
       try {
-        const ids = [cfg.peak_prev, cfg.voltage, ...(Array.isArray(cfg.voltage_phases) ? cfg.voltage_phases : [])].filter((x) => typeof x === "string");
+        const ids = [cfg.peak_prev, cfg.voltage, ...(Array.isArray(cfg.voltage_phases) ? cfg.voltage_phases : []), ...(Array.isArray(cfg.peak_phases_prev) ? cfg.peak_phases_prev : [])].filter((x) => typeof x === "string");
         if (ids.length) {
           data.history = (await hass.callWS({
             type: "history/history_during_period",
@@ -8306,8 +8367,20 @@ ha-card { background-image: none; }
         out.push({ level: "none", title: t("i_standby", { w: this._n(Math.round(standby.watts / 10) * 10) }), detail, entity: cfg.load });
       }
       let peaks;
+      let capped = false;
       if (cfg.peak_stats) {
-        peaks = data && data.peaks ? dailyMaxFromStats(data.peaks, tz).map((p) => p.max) : [];
+        // three-phase: the total peak of each day, held under the sum of the
+        // meter's three per-phase peaks wherever they are known — those days
+        // alone are judged then, the others would read too high
+        const days = data && data.peaks ? dailyMaxFromStats(data.peaks, tz) : [];
+        const prevIds = Array.isArray(cfg.peak_phases_prev) ? cfg.peak_phases_prev : [];
+        const caps = prevIds.length === 3 && data && data.history ? phasePeaksByDay(prevIds.map((id) => data.history[id]), tz) : new Map();
+        const todayIds = Array.isArray(cfg.peak_phases_today) ? cfg.peak_phases_today : [];
+        const todayVals = todayIds.map((id) => heroNum(this._state(id)));
+        if (todayVals.length === 3 && todayVals.every((v) => v !== null && v >= 0)) caps.set(energyDayStart(Date.now(), tz), todayVals);
+        const known = days.filter((p) => caps.has(p.start));
+        capped = known.length > 0;
+        peaks = (capped ? known : days).map((p) => capTotalPeak(p.max, caps.get(p.start)));
       } else {
         peaks = data && data.history && cfg.peak_prev ? dailyPeaks(data.history[cfg.peak_prev], tz) : [];
         const today = heroNum(this._state(cfg.peak_today));
@@ -8318,7 +8391,7 @@ ha-card { background-image: none; }
         const kva = this._n(cfg.pref_va / 1000, cfg.pref_va % 1000 ? 1 : 0);
         const vars = { kva, va: this._n(Math.round(fit.max)), pct: fit.pct, days: fit.days, lower: fit.lower };
         const level = fit.verdict === "over" ? "crit" : fit.verdict === "tight" ? "warn" : fit.verdict === "lower" ? "none" : "good";
-        const detail = t(`i_fit_${fit.verdict}_detail`, vars) + (cfg.peak_stats ? ` ${t("i_fit_total")}` : "");
+        const detail = t(`i_fit_${fit.verdict}_detail`, vars) + (cfg.peak_stats ? ` ${t(capped ? "i_fit_total_capped" : "i_fit_total")}` : "");
         out.push({ level, title: t(`i_fit_${fit.verdict}`, vars), detail, entity: cfg.peak_stats || cfg.peak_prev || cfg.peak_today });
       }
       const phases = Array.isArray(cfg.voltage_phases) ? cfg.voltage_phases.filter((x) => typeof x === "string") : [];
@@ -8377,6 +8450,8 @@ ha-card { background-image: none; }
 :host([dark]) { --zl-series2: #e76624; }
 ha-card { background-image: none; }
 .tiles { margin-top: 14px; }
+.peakNote { margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--zl-ink2); }
+.peakNote[hidden] { display: none; }
 .wline { fill: none; stroke: var(--zl-series2); stroke-width: 2; stroke-linejoin: round; }
 .cross { stroke: var(--zl-axis); stroke-width: 1; }
 .mark2 { fill: var(--zl-series2); stroke: var(--zl-surface); stroke-width: 2; }
@@ -8397,6 +8472,7 @@ ha-card { background-image: none; }
       <button class="tile" id="tLoad" type="button"><div class="label" id="lLoad"></div><div class="v" id="vLoad">—</div><div class="n" id="nLoad"></div></button>
       <button class="tile" id="tVolt" type="button"><div class="label" id="lVolt"></div><div class="v" id="vVolt">—</div><div class="n" id="nVolt"></div></button>
     </div>
+    <p class="peakNote" id="pNote" hidden></p>
     <div class="chartHead"><b id="cTitle"></b><span id="cSub"></span></div>
     <div class="legend" id="legend"></div>
     <div class="chart" id="chart" tabindex="0" role="img">
@@ -8553,6 +8629,12 @@ ha-card { background-image: none; }
       el.tPrev.hidden = !(cfg.peak_prev || cfg.peak_stats);
       el.tLoad.hidden = !cfg.load;
       el.tVolt.hidden = !cfg.voltage;
+      // where the two peaks come from: the chart shows every reading, the
+      // meter keeps less of a brief spike
+      const cappedPeaks = Array.isArray(cfg.peak_phases_today) || Array.isArray(cfg.peak_phases_prev);
+      const note = cfg.peak_stats ? t(cappedPeaks ? "p_peak_note_total_capped" : "p_peak_note_total") : cfg.peak_today || cfg.peak_prev ? t("p_peak_note_meter") : "";
+      el.pNote.textContent = note;
+      el.pNote.hidden = !note;
       const r = POWER_RANGES[this._range];
       el.cTitle.textContent = t("p_chart", { range: t(`p_${this._range}`) });
       el.cSub.textContent = t("p_chart_sub", { min: Math.round((r.hours * 60) / r.slots) });
@@ -8589,8 +8671,9 @@ ha-card { background-image: none; }
         // of the moment covers the minutes statistics have not closed yet
         const pk = this._peaks || {};
         const live = heroNum(this._state(cfg.peak_stats));
-        vals[0] = pk.today == null && live === null ? null : Math.max(pk.today ?? 0, live ?? 0);
-        vals[1] = pk.prev ?? null;
+        const phases = (ids) => (Array.isArray(ids) ? ids.map((id) => this._state(id)) : null);
+        vals[0] = capTotalPeak(pk.today == null && live === null ? null : Math.max(pk.today ?? 0, live ?? 0), phases(cfg.peak_phases_today));
+        vals[1] = capTotalPeak(pk.prev ?? null, phases(cfg.peak_phases_prev));
       }
       const sig = JSON.stringify([vals, dark]);
       if (sig === this._sig) return;

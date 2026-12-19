@@ -3327,6 +3327,46 @@ for (const name of order) {
         assert(mod.peakAdvice([4200, 4100, 4000, 4200, 4100, 4000, 4200], 9000, "hchp").verdict === "lower" &&
           mod.peakAdvice(mod.dailyMaxFromStats([0, 1, 2, 3, 4, 5, 6].map((d) => ({ start: D0 + d * 24 * H, max: 8100 - 100 * d })), "UTC").map((x) => x.max), 9000, "hchp").verdict === "tight",
           "three-phase: the phase-1 peak would wrongly suggest a smaller contract, the total peak says tight");
+
+        // ── the readings catch brief spikes the meter does not keep whole: the total is held under the sum of the three per-phase peaks ──
+        const T = "sensor.linky_tri_";
+        const today3 = [`${T}active_power_max`, `${T}active_power_max_ph_b`, `${T}active_power_max_ph_c`];
+        const prev3 = [`${T}drawn_v_a_max_n1`, `${T}drawn_v_a_max_n1_p2`, `${T}drawn_v_a_max_n1_p3`];
+        for (const [name, c] of [["power", pcTri], ["insights", icTri]]) {
+          assert(JSON.stringify(c.peak_phases_today) === JSON.stringify(today3) && JSON.stringify(c.peak_phases_prev) === JSON.stringify(prev3),
+            `three-phase ${name} card: the three per-phase peaks, today's and yesterday's (${JSON.stringify([c.peak_phases_today, c.peak_phases_prev])})`);
+        }
+        const pcMono = collectCards(gen.viewConfigs.get("puissance")).find((c) => c.type === "custom:zlinky-power-card");
+        assert(pcMono && !pcMono.peak_phases_today && !pcMono.peak_phases_prev && !icMono.peak_phases_today && !icMono.peak_phases_prev,
+          "single-phase cards: no per-phase peaks");
+        assert(mod.capTotalPeak(3404, [1200, 900, 480]) === 2580 && mod.capTotalPeak("3404", ["1200", "900", "480"]) === 2580,
+          "capTotalPeak: a spike above the sum of the three per-phase peaks is brought down to it");
+        assert(mod.capTotalPeak(2000, [1200, 900, 480]) === 2000 && mod.capTotalPeak(2000, [2000, 0, 0]) === 2000,
+          "capTotalPeak: a total under the sum is kept, an idle phase counts for zero");
+        assert(mod.capTotalPeak(3404, [1200, "unavailable", 480]) === 3404 && mod.capTotalPeak(3404, null) === 3404 && mod.capTotalPeak(3404, [1200, 900]) === 3404 &&
+          mod.capTotalPeak(3404, [0, 0, 0]) === 3404 && mod.capTotalPeak(null, [1200, 900, 480]) === null && mod.capTotalPeak("unknown", [1200, 900, 480]) === null,
+          "capTotalPeak: without the three peaks the reading is left alone; no reading, no value");
+        const S = (ms) => ms / 1000;
+        const byDay = mod.phasePeaksByDay([
+          [{ s: "3000", lu: S(D0 + 1 * H) }, { s: "3100", lu: S(D0 + 25 * H) }, { s: "unavailable", lu: S(D0 + 30 * H) }, { s: "3100", lu: S(D0 + 31 * H) }, { s: "2900", lu: S(D0 + 49 * H) }],
+          [{ s: "2000", lu: S(D0 + 1 * H) }, { s: "2100", lu: S(D0 + 25 * H) }, { s: "0", lu: S(D0 + 49 * H) }],
+          [{ s: "1000", lu: S(D0 + 1 * H) }, { s: "1100", lu: S(D0 + 25 * H) }],
+        ], "UTC");
+        assert(JSON.stringify([...byDay]) === JSON.stringify([[D0 - 24 * H, [3000, 2000, 1000]], [D0, [3100, 2100, 1100]]]) &&
+          mod.phasePeaksByDay(null, "UTC").size === 0 && mod.phasePeaksByDay([[], []], "UTC").size === 0,
+          `phasePeaksByDay: the value seen on a day is the peak of the day before; a day needs its three phases (${JSON.stringify([...byDay])})`);
+        const paris = mod.phasePeaksByDay([0, 1, 2].map((i) => [{ s: String(1000 + i), lu: S(D0 + 23 * H + 60e3) }]), "Europe/Paris");
+        assert(paris.size === 1 && paris.has(D0 - H), `phasePeaksByDay: days are cut at the local midnight (${JSON.stringify([...paris])})`);
+        // 9 kVA: the readings peaked at 8 100 VA for an instant, the three phases at 6 900 VA added up — the contract is not tight
+        const rawDays = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ start: D0 + d * 24 * H, max: 8100 - 100 * d }));
+        const cappedDays = rawDays.map((p) => mod.capTotalPeak(p.max, [2500, 2300, 2100]));
+        assert(mod.peakAdvice(rawDays.map((p) => p.max), 9000, "hchp").verdict === "tight" && mod.peakAdvice(cappedDays, 9000, "hchp").verdict === "ok" && Math.max(...cappedDays) === 6900,
+          "three-phase: brief spikes alone no longer make the contract look tight");
+        for (const lang of ["fr", "en"]) {
+          for (const k of ["p_peak_note_meter", "p_peak_note_total", "p_peak_note_total_capped", "i_fit_total_capped"]) {
+            assert(typeof mod.HERO_I18N[lang][k] === "string" && mod.HERO_I18N[lang][k].length > 20, `i18n ${lang}: ${k}`);
+          }
+        }
       }
 
       // ── producer: injection is shown, the standby load is read at night, the comparison says what it leaves out ──
