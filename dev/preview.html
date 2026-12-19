@@ -56,7 +56,7 @@ const states = {
   // status register: a normal blue day / a red day above the contract with two relays closed
   [E("stge")]: state(scene === "rouge" ? "0B3AD480" : "013AC401"),
   [E("relais")]: state(scene === "rouge" ? 5 : 0),
-  [E("smaxsn")]: state(scene === "rouge" ? 5648 : 2580, { unit_of_measurement: "VA" }),
+  [E("smaxsn")]: state(scene === "rouge" ? 5648 : 3644, { unit_of_measurement: "VA" }),
   [E("smaxsn_1")]: state(scene === "rouge" ? 4800 : 3150, { unit_of_measurement: "VA" }),
   [E("ccasn")]: state(scene === "rouge" ? 4810 : 584, { unit_of_measurement: "W" }),
   [E("urms1")]: state(scene === "rouge" ? 231 : 238, { unit_of_measurement: "V" }),
