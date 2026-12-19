@@ -204,6 +204,14 @@ const energyConfig = scene === "base"
   ? { type: "custom:zlinky-energy-card", lang: tempoConfig.lang, tariff: "base", indexes: { base: E("east") }, total_index: E("east") }
   : { type: "custom:zlinky-energy-card", lang: tempoConfig.lang, tariff: "tempo", indexes: tempoConfig.indexes, prices: tempoConfig.prices,
       total_index: E("east"), subscription_monthly: 15.5 };
+// the regulated grid in force on 1 August 2026, 6 kVA (CRE open data)
+const compareRates = { applicable_from: "2026-08-01", publisher: "CRE", kva: 6, source_url: "https://www.data.gouv.fr/", options: {
+  base: { base: 0.2001, subscription_monthly: 15.9 },
+  hchp: { hc: 0.1589, hp: 0.2142, subscription_monthly: 15.9 },
+  tempo: { hc_bleu: 0.1356, hp_bleu: 0.1654, hc_blanc: 0.1536, hp_blanc: 0.1921, hc_rouge: 0.1615, hp_rouge: 0.7295, subscription_monthly: 15.83 } } };
+const compareConfig = scene === "base"
+  ? { type: "custom:zlinky-compare-card", lang: tempoConfig.lang, tariff: "base", indexes: { base: E("east") }, rates: compareRates, pref_va: 6000 }
+  : { type: "custom:zlinky-compare-card", lang: tempoConfig.lang, tariff: "tempo", indexes: tempoConfig.indexes, rates: compareRates, pref_va: 6000 };
 const meterConfig = { type: "custom:zlinky-meter-card", lang: tempoConfig.lang, tariff: scene === "base" ? "base" : "tempo",
   stge: E("stge"), relais: E("relais"), period: E("ltarf"),
   ...(q.get("names") ? { relay_names: { 1: "Ballon du garage", 5: "Borne de recharge" } } : {}) };
@@ -223,7 +231,7 @@ for (const w of widths) {
   col.style.width = `${w}px`;
   col.innerHTML = `<h2>${w} px</h2>`;
   stage.append(col);
-  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig], ["zlinky-power-card", powerConfig]]) {
+  for (const [tag, conf] of [["zlinky-hero-card", config], ["zlinky-energy-card", energyConfig], ["zlinky-meter-card", meterConfig], ["zlinky-insights-card", insightsConfig], ["zlinky-power-card", powerConfig], ["zlinky-compare-card", compareConfig]]) {
     if (which && !tag.includes(which)) continue;
     const card = document.createElement(tag);
     card.setConfig(conf);

@@ -16,7 +16,7 @@
  * Ground-truth deviations from DESIGN.md are marked with "DEVIATION:" comments.
  */
 
-export const VERSION = "2.0.0-beta.5";
+export const VERSION = "2.0.0-beta.6";
 
 /* ════════════════════════════════════════════════════════════════════════
  * SECTION 1 — i18n (fr default, en)
@@ -1461,6 +1461,25 @@ export function validateGrid(g) {
   } catch (err) { return false; }
 }
 
+/** The regulated prices of the three options for ONE contract power: what
+ *  the option comparator applies to the user's consumption. Only the exact
+ *  row of that power counts (no borrowed kWh price, no missing subscription);
+ *  null with fewer than two options. Tempo prices are flattened:
+ *  { base: {base, subscription_monthly}, hchp: {hc, hp, …}, tempo: {hc_bleu, …} }. */
+export function compareRates(grid, prefKVA) {
+  if (!validateGrid(grid)) return null;
+  const options = {};
+  let kva = null;
+  for (const [tariff, optKey] of Object.entries(GRID_OPTION_FOR)) {
+    const gp = gridPrices(grid, optKey, prefKVA);
+    if (!gp || !gp.kva || !(Number(gp.prices.subscription_monthly) > 0)) continue;
+    options[tariff] = tariff === "tempo" ? { ...gp.prices.tempo, subscription_monthly: gp.prices.subscription_monthly } : { ...gp.prices };
+    kva = Number(gp.kva);
+  }
+  if (Object.keys(options).length < 2) return null;
+  return { applicable_from: grid.applicable_from, source_url: grid.source_url, publisher: gridPublisher(grid), kva, options };
+}
+
 /** Grid -> `options.prices`-shaped object for one option + PREF (kVA).
  *  Returns null when nothing can be priced. Row match = String(round(prefKVA)).
  *  No row: kWh prices only if identical on every row (BASE differs by kVA:
@@ -1697,6 +1716,21 @@ function defaultIo() {
   return { fetch: typeof fetch === "function" ? fetch.bind(globalThis) : null, storage, now: Date.now, timeoutMs: PRICING_TIMEOUT_MS, bundled: BUNDLED_GRID };
 }
 
+/** Adds `compare` (see compareRates) to a pricing result. The grid already
+ *  loaded for the prices is reused; otherwise the cached or bundled copy
+ *  serves — the comparator never triggers a download of its own. Nothing
+ *  with `tariff_source: off`, or for a tariff the grid does not describe. */
+function withCompare(result, grid, ctx, io) {
+  try {
+    if (ctx.options.tariff_source === "off" || !GRID_OPTION_FOR[ctx.tariff]) return result;
+    const g = grid && validateGrid(grid.json) ? grid : fallbackGrid(io, tariffUrlOf(ctx.options));
+    const compare = g ? compareRates(g.json, ctx.prefKVA) : null;
+    return compare ? { ...result, compare } : result;
+  } catch (err) {
+    return result;
+  }
+}
+
 /** Orchestrator — called ONCE by the dashboard strategy (result serialized
  *  into every nested view config as discovery.pricing), or by getContext for
  *  a standalone view. Shared deadline: never longer than io.timeoutMs. */
@@ -1721,10 +1755,10 @@ export async function loadPricing(hass, discovery, options = {}, ioOverrides = {
     const gridP = wantGrid ? Promise.race([loadGrid(options, io, io.timeoutMs), deadline]).catch(() => null) : Promise.resolve(null);
     let [energy, grid] = await Promise.all([energyP, gridP]);
     if (gridUseful && !grid) grid = fallbackGrid(io, tariffUrlOf(options));
-    return resolvePrices(ctx, { energy, grid });
+    return withCompare(resolvePrices(ctx, { energy, grid }), grid, ctx, io);
   } catch (err) {
     const userPrices = options.prices !== undefined && options.prices !== null;
-    return resolvePrices(ctx, { energy: null, grid: gridWanted(options, discovery.tariff) && !userPrices ? fallbackGrid(io, tariffUrlOf(options)) : null });
+    return withCompare(resolvePrices(ctx, { energy: null, grid: gridWanted(options, discovery.tariff) && !userPrices ? fallbackGrid(io, tariffUrlOf(options)) : null }), null, ctx, io);
   } finally { clearTimeout(timer); } // MUST clear: a pending 4 s timer keeps Node (harness) alive
 }
 
@@ -4777,6 +4811,8 @@ export class ZlinkyEnergyViewStrategy {
     // v2.0: ZLinky One's own energy card carries the day-by-day energy and
     // cost (per tariff period), the month so far and the end-of-month estimate.
     const energyCard = options.own_cards === false ? null : energyCardConfig(ctx);
+    // v2.0: what the same consumption costs under each regulated option
+    const compareCard = options.own_cards === false ? null : compareCardConfig(ctx);
 
     const priced = !!(pricing && pricing.prices);
     if (priced) {
@@ -4826,6 +4862,7 @@ export class ZlinkyEnergyViewStrategy {
     }
     return wrapView([
       { column_span: 3, cards: energyCard ? [energyCard] : [] },
+      { column_span: 3, cards: compareCard ? [compareCard] : [] },
       { heading: t("head.day_by_day"), icon: "mdi:calendar-today", cards: dailyCards },
       { heading: t("head.month_by_month"), icon: "mdi:calendar-month", cards: monthlyCards },
       { heading: t("head.cost"), icon: "mdi:currency-eur", cards: costCards.filter(Boolean) },
@@ -5104,7 +5141,7 @@ export const HERO_CARD_TAG = "zlinky-hero-card";
 export const HERO_BUCKETS = 288;
 const HERO_HOLD_MS = 16 * 60e3; // Zigbee2MQTT reports at least every 15 min // 24 h in 5-minute buckets
 /** Cards this module defines itself: always available, whatever is installed. */
-export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card"];
+export const OWN_CARD_TAGS = ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card", "zlinky-compare-card"];
 const HERO_WINDOW_MS = 24 * 3600e3;
 const HERO_REFRESH_MS = 120e3;
 
@@ -5185,6 +5222,27 @@ export const HERO_I18N = {
     m_mode: "Fonctionnement",
     m_consumer: "Consommateur",
     m_producer: "Producteur",
+    c_title: "Quelle option pour ma consommation ?",
+    c_loading: "Lecture des index…",
+    c_none: "Pas encore assez de recul : il faut au moins {n} jours complets de mesure.",
+    c_period: "Du {from} au {to} · {days} jours · {kwh} kWh",
+    c_best_cur: "Votre option {name} est la moins chère sur cette période : {diff} de moins que {other}.",
+    c_best_other: "Avec l'option {name}, cette consommation aurait coûté {diff} de moins ({pct} %).",
+    c_base: "Base",
+    c_hchp: "Heures creuses",
+    c_tempo: "Tempo",
+    c_yours: "votre option",
+    c_cheapest: "la moins chère",
+    c_detail: "énergie {energy} · abonnement {sub}",
+    c_ref: "référence",
+    c_more: "+ {diff}",
+    c_less: "− {diff}",
+    c_skip_colours: "Tempo n'est pas simulé : il faudrait la couleur de chaque jour passé, que le compteur ne garde pas.",
+    c_skip_hours: "Heures creuses n'est pas simulé : la consommation heure par heure manque.",
+    c_note_prices: "Prix du tarif réglementé (Tarif Bleu) en vigueur depuis le {date} pour {kva} kVA, abonnement compris, appliqués à toute la période. Source : {src}. Indicatif.",
+    c_note_tempo_hours: "L'option Heures creuses est calculée avec les heures creuses de votre compteur Tempo (22 h à 6 h) ; un contrat Heures creuses peut en avoir d'autres.",
+    c_note_estimate: "L'option Heures creuses est une estimation (≈) : votre compteur ne sépare pas les heures, elles sont supposées de 22 h à 6 h.",
+    c_note_short: "Calcul sur {days} jours seulement : sur une année entière le classement peut changer (chauffage d'hiver, jours rouges de novembre à mars). Attendez un an de mesure avant de changer d'option.",
     m_relays: "Relais du compteur",
     m_relays_how: "Votre fournisseur ferme ces contacts selon son calendrier : fermé, l'usage est autorisé. Le relais 1 est le contact physique du compteur (bornes C1-C2), les relais 2 à 8 n'existent que dans la télé-information : une automatisation peut les suivre pour piloter un appareil sans tirer de câble.",
     m_relays_src: "L'usage indiqué est celui que recommande la Commission de régulation de l'énergie (fiche SéQuélec n° 17) ; votre fournisseur n'est pas tenu de le suivre. Ce que fait chaque relais chez vous est lu dans l'historique de Home Assistant : un relais jamais fermé n'est pas utilisé par votre offre.",
@@ -5359,6 +5417,27 @@ export const HERO_I18N = {
     m_mode: "Operation",
     m_consumer: "Consumer",
     m_producer: "Producer",
+    c_title: "Which option suits my consumption?",
+    c_loading: "Reading the indexes…",
+    c_none: "Not enough data yet: at least {n} full days of measurement are needed.",
+    c_period: "{from} to {to} · {days} days · {kwh} kWh",
+    c_best_cur: "Your {name} option is the cheapest over this period: {diff} less than {other}.",
+    c_best_other: "With the {name} option, this consumption would have cost {diff} less ({pct} %).",
+    c_base: "Base",
+    c_hchp: "Off-peak hours",
+    c_tempo: "Tempo",
+    c_yours: "your option",
+    c_cheapest: "cheapest",
+    c_detail: "energy {energy} · subscription {sub}",
+    c_ref: "reference",
+    c_more: "+ {diff}",
+    c_less: "− {diff}",
+    c_skip_colours: "Tempo is not simulated: it would take the colour of every past day, which the meter does not keep.",
+    c_skip_hours: "Off-peak hours is not simulated: the hour-by-hour consumption is missing.",
+    c_note_prices: "Regulated tariff (Tarif Bleu) in force since {date} for {kva} kVA, subscription included, applied to the whole period. Source: {src}. Indicative.",
+    c_note_tempo_hours: "The off-peak option uses the off-peak hours of your Tempo meter (22:00 to 06:00); an off-peak contract may have other hours.",
+    c_note_estimate: "The off-peak option is an estimate (≈): your meter does not split the hours, they are assumed to run from 22:00 to 06:00.",
+    c_note_short: "Computed over {days} days only: over a whole year the ranking may change (winter heating, red days from November to March). Wait for a year of data before changing option.",
     m_relays: "Meter relays",
     m_relays_how: "Your supplier closes these contacts on its own calendar: closed means the use is allowed. Relay 1 is the meter's physical contact (terminals C1-C2); relays 2 to 8 only exist in the tele-information: an automation can follow them to drive an appliance without pulling a cable.",
     m_relay: "Relay {n}",
@@ -6037,6 +6116,102 @@ export function meterCardConfig(ctx) {
   if (rte && rte.prochaine && d.tariff === "tempo") card.tempo_tomorrow = rte.prochaine;
   const names = relayNames(ctx.options && ctx.options.relay_names);
   if (names.some(Boolean)) card.relay_names = names;
+  return card;
+}
+
+/* ── compare card: pure helpers ───────────────────────────────────────────
+ * "Which option suits my consumption?" — the energy really counted by the
+ * meter, priced with the regulated grid of each option, subscription
+ * included. Exact wherever the meter's own indexes give the split; an option
+ * that would need data the meter does not keep is left out, not guessed. */
+
+export const COMPARE_CARD_TAG = "zlinky-compare-card";
+export const COMPARE_MIN_DAYS = 7;
+
+/** Share of an hourly consumption that falls between 22:00 and 06:00 (local
+ *  time), for a meter that does not split its energy. Hours above `maxKwh`
+ *  (the index catching up after an outage) are left out. null without data. */
+export function compareOffPeakShare(rows, timeZone, maxKwh = 42) {
+  let hc = 0;
+  let all = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const start = typeof r.start === "number" ? r.start : Date.parse(r.start);
+    const kwh = heroNum(r.change);
+    if (!Number.isFinite(start) || kwh === null || kwh < 0 || kwh > maxKwh) continue;
+    const hour = Math.floor(relayMinute(start, timeZone) / 60);
+    all += kwh;
+    if (hour >= 22 || hour < 6) hc += kwh;
+  }
+  return all > 0 ? hc / all : null;
+}
+
+/** What the same consumption costs under each option.
+ *  `kwh`: energy per price key on the meter's own indexes over `days` full
+ *  days; `rates`: compareRates(); `offPeakShare`: compareOffPeakShare() for
+ *  a Base meter. -> { days, kwh, current, best, saving, options: [{ key,
+ *  energy, subscription, total, diff, basis }] cheapest first, skipped:
+ *  [{ key, reason }] } — `basis` says where the split comes from: "meter"
+ *  (exact), "tempo_hours" (the Tempo meter's own off-peak hours) or
+ *  "estimate". null when the current option cannot be priced. */
+export function compareOptions({ tariff, kwh, days, rates, offPeakShare = null } = {}) {
+  if (!rates || !rates.options || !(days >= COMPARE_MIN_DAYS) || !GRID_OPTION_FOR[tariff]) return null;
+  const of = (key) => Math.max(0, heroNum(kwh && kwh[key]) ?? 0);
+  const total = Object.keys(kwh || {}).reduce((sum, key) => sum + of(key), 0);
+  if (!(total > 0)) return null;
+  let hc = null;
+  let hp = null;
+  let split = null;
+  if (tariff === "tempo") {
+    hc = of("hc_bleu") + of("hc_blanc") + of("hc_rouge");
+    hp = of("hp_bleu") + of("hp_blanc") + of("hp_rouge");
+    split = "tempo_hours";
+  } else if (tariff === "hchp") {
+    hc = of("hc");
+    hp = of("hp");
+    split = "meter";
+  } else if (Number.isFinite(offPeakShare) && offPeakShare >= 0 && offPeakShare <= 1) {
+    hc = total * offPeakShare;
+    hp = total - hc;
+    split = "estimate";
+  }
+  const price = (rate, key) => {
+    const v = heroNum(rate && rate[key]);
+    return v !== null && v > 0 ? v : null;
+  };
+  const r = rates.options;
+  const options = [];
+  const skipped = [];
+  const add = (key, energy, basis) => {
+    const sub = price(r[key], "subscription_monthly");
+    if (energy === null || sub === null) return;
+    const subscription = ((sub * 12) / 365) * days;
+    options.push({ key, energy, subscription, total: energy + subscription, basis });
+  };
+  if (r.base) add("base", price(r.base, "base") === null ? null : total * price(r.base, "base"), "meter");
+  if (r.hchp) {
+    const ok = price(r.hchp, "hc") !== null && price(r.hchp, "hp") !== null;
+    if (hc === null) skipped.push({ key: "hchp", reason: "hours" });
+    else add("hchp", ok ? hc * price(r.hchp, "hc") + hp * price(r.hchp, "hp") : null, split);
+  }
+  if (r.tempo) {
+    if (tariff !== "tempo") skipped.push({ key: "tempo", reason: "colours" });
+    else add("tempo", TEMPO_KEYS.every((k) => of(k) === 0 || price(r.tempo, k) !== null) ? TEMPO_KEYS.reduce((sum, k) => sum + of(k) * (price(r.tempo, k) ?? 0), 0) : null, "meter");
+  }
+  const current = options.find((o) => o.key === tariff);
+  if (!current || options.length < 2) return null;
+  options.sort((a, b) => a.total - b.total);
+  for (const o of options) o.diff = o.total - current.total;
+  return { days, kwh: total, current: tariff, best: options[0].key, saving: current.total - options[0].total, options, skipped };
+}
+
+/** Config of the compare card for this context (null when the option
+ *  cannot be compared: no indexes, no grid row, exotic tariff, own cards off). */
+export function compareCardConfig(ctx) {
+  const hero = heroCardConfig(ctx);
+  const rates = ctx.pricing && ctx.pricing.compare;
+  if (!hero || !hero.indexes || !rates || !GRID_OPTION_FOR[hero.tariff] || !rates.options[hero.tariff]) return null;
+  const card = { type: `custom:${COMPARE_CARD_TAG}`, lang: ctx.lang, tariff: hero.tariff, indexes: hero.indexes, rates, grid_options: { columns: "full" } };
+  if (ctx.discovery.prefVA) card.pref_va = ctx.discovery.prefVA;
   return card;
 }
 
@@ -7604,6 +7779,227 @@ ha-card { background-image: none; }
 
   if (!customElements.get(METER_CARD_TAG)) customElements.define(METER_CARD_TAG, ZlinkyMeterCard);
 
+  const COMPARE_CSS = `
+ha-card { background-image: none; }
+.head h3 { margin: 0; font-size: 16px; font-weight: 500; }
+.c-period { font-size: 13px; color: var(--zl-ink2); margin: 2px 0 0; }
+.c-lead { font-size: 15px; margin: 12px 0 0; max-width: 78ch; }
+.c-warn { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; margin: 8px 0 0; max-width: 78ch; }
+.c-warn[hidden] { display: none; }
+.c-warn .ico { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #1c1c1c; background: var(--zl-warn); }
+.c-opts { display: grid; gap: 16px; margin-top: 16px; }
+.c-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 5px; align-items: center; }
+.c-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; font-weight: 500; }
+.c-tag { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px; white-space: nowrap; color: var(--zl-ink2); border: 1px solid color-mix(in srgb, var(--zl-ink) 24%, transparent); }
+.c-tag.best { color: var(--zl-ink); border-color: transparent; background: color-mix(in srgb, var(--zl-good) 22%, transparent); }
+.c-total { font-size: 16px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-bar { grid-column: 1 / -1; height: 12px; }
+.c-bar span { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--zl-series); }
+.c-det { font-size: 12px; color: var(--zl-ink2); }
+.c-diff { font-size: 12px; color: var(--zl-ink2); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-notes { margin: 16px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--zl-ink2); max-width: 92ch; }
+.c-notes li + li { margin-top: 4px; }
+.c-empty { font-size: 14px; color: var(--zl-ink2); margin: 12px 0 0; }
+`;
+
+  class ZlinkyCompareCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._cfg = null;
+      this._hass = null;
+      this._sig = "";
+      this._data = undefined; // undefined: not read yet · null: nothing usable
+      this._loadedAt = 0;
+      this._loading = false;
+      this._timer = null;
+    }
+
+    static getStubConfig() {
+      return { tariff: "base", indexes: { base: "sensor.linky_east" }, rates: { options: {} } };
+    }
+
+    setConfig(config) {
+      if (!config || !config.indexes || typeof config.indexes !== "object" || !config.rates || typeof config.rates.options !== "object") {
+        throw new Error("zlinky-compare-card: `indexes` and `rates` are required");
+      }
+      this._cfg = { ...config };
+      this._lang = config.lang === "en" ? "en" : "fr";
+      this._t = heroT(this._lang);
+      this._sig = "";
+      this._loadedAt = 0;
+      if (this._hass) this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._cfg) return;
+      this._render();
+      if (Date.now() - this._loadedAt > 6 * 3600e3) this._load();
+    }
+
+    connectedCallback() {
+      this._timer = setInterval(() => this._load(), 6 * 3600e3);
+      this._onShow = () => { if (this._data === undefined) this._load(); };
+      document.addEventListener("visibilitychange", this._onShow);
+      this._load();
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+      this._timer = null;
+      document.removeEventListener("visibilitychange", this._onShow);
+    }
+
+    getCardSize() {
+      return 5;
+    }
+
+    getGridOptions() {
+      return { columns: "full", min_columns: 6 };
+    }
+
+    /** Up to a year of daily index statistics (full days only), and for a
+     *  Base meter the hourly ones to estimate the off-peak share. */
+    async _load() {
+      const { _hass: hass, _cfg: cfg } = this;
+      if (!hass || !cfg || this._loading || !this.isConnected) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - this._loadedAt < 60e3) return;
+      this._loading = true;
+      let data = null;
+      try {
+        const keys = Object.keys(cfg.indexes).filter((k) => typeof cfg.indexes[k] === "string");
+        const ids = keys.map((k) => cfg.indexes[k]);
+        const now = Date.now();
+        const from = new Date(now - 366 * 864e5);
+        from.setHours(0, 0, 0, 0);
+        const stats = await hass.callWS({
+          type: "recorder/statistics_during_period",
+          start_time: from.toISOString(),
+          statistic_ids: ids,
+          period: "day",
+          types: ["change", "state"],
+          units: { energy: "kWh" },
+        });
+        // the running day is not a full day: it is left out
+        const days = energyDays(stats, Object.fromEntries(keys.map((k) => [k, cfg.indexes[k]])), null).filter((d) => d.start + 864e5 <= now);
+        if (days.length) {
+          const first = days[0].start;
+          const last = days[days.length - 1].start;
+          const kwh = {};
+          for (const d of days) for (const [k, v] of Object.entries(d.kwh)) kwh[k] = (kwh[k] || 0) + v;
+          let share = null;
+          if (cfg.tariff === "base" && cfg.indexes.base && cfg.rates.options.hchp) {
+            const hours = await hass.callWS({
+              type: "recorder/statistics_during_period",
+              start_time: new Date(first).toISOString(),
+              end_time: new Date(last + 864e5).toISOString(),
+              statistic_ids: [cfg.indexes.base],
+              period: "hour",
+              types: ["change"],
+              units: { energy: "kWh" },
+            });
+            const cap = (Number(cfg.pref_va) > 0 ? Number(cfg.pref_va) / 1000 : 36) * 1.15;
+            share = compareOffPeakShare((hours && hours[cfg.indexes.base]) || [], hass.config && hass.config.time_zone, cap);
+          }
+          const span = Math.round((last + 864e5 - first) / 864e5);
+          data = { first, last, days: span, result: compareOptions({ tariff: cfg.tariff, kwh, days: span, rates: cfg.rates, offPeakShare: share }) };
+        }
+      } catch (err) {
+        if (typeof console !== "undefined") console.warn("zlinky-compare-card: statistics unavailable", err);
+        data = null;
+      }
+      this._data = data;
+      this._loadedAt = Date.now();
+      this._loading = false;
+      this._sig = "";
+      this._render();
+    }
+
+    _render() {
+      const { _cfg: cfg, _t: t, _hass: hass, _data: data } = this;
+      const dark = !!(hass.themes && hass.themes.darkMode);
+      const sig = JSON.stringify([dark, this._loadedAt, data === undefined]);
+      if (sig === this._sig) return;
+      this._sig = sig;
+      this.toggleAttribute("dark", dark);
+      const root = this.shadowRoot;
+      root.innerHTML = `<style>${HERO_CSS}${COMPARE_CSS}</style><ha-card><div class="wrap">
+        <div class="head"><h3></h3></div>
+        <p class="c-period" id="period"></p>
+        <p class="c-lead" id="lead"></p>
+        <p class="c-warn" id="warn" hidden><span class="ico" data-l="warn">!</span><span id="warnText"></span></p>
+        <div class="c-opts" id="opts"></div>
+        <p class="c-empty" id="empty"></p>
+        <ul class="c-notes" id="notes"></ul>
+      </div></ha-card>`;
+      const $ = (sel) => root.querySelector(sel);
+      const el = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? "" });
+      $("h3").textContent = t("c_title");
+      const res = data ? data.result : null;
+      for (const id of ["period", "lead", "opts", "notes"]) $(`#${id}`).hidden = !res;
+      $("#warn").hidden = true;
+      $("#empty").hidden = !!res;
+      if (!res) {
+        $("#empty").textContent = data === undefined ? t("c_loading") : t("c_none", { n: COMPARE_MIN_DAYS });
+        return;
+      }
+      const locale = this._lang === "en" ? "en-GB" : "fr-FR";
+      const eur = (v) => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }).format(v);
+      const num = (v, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v);
+      const tz = hass.config && hass.config.time_zone;
+      const day = (ts) => {
+        try {
+          return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: tz || undefined }).format(new Date(ts + 12 * 3600e3));
+        } catch (err) {
+          return new Date(ts).toISOString().slice(0, 10);
+        }
+      };
+      const name = (key) => t(`c_${key}`);
+      const approx = (o) => (o.basis === "estimate" ? "≈ " : "");
+      $("#period").textContent = t("c_period", { from: day(data.first), to: day(data.last), days: num(res.days), kwh: num(res.kwh) });
+      const best = res.options[0];
+      const cur = res.options.find((o) => o.key === res.current);
+      if (best.key === res.current) {
+        const second = res.options[1];
+        $("#lead").textContent = t("c_best_cur", { name: name(best.key), diff: `${approx(second)}${eur(second.total - best.total)}`, other: name(second.key) });
+      } else {
+        $("#lead").textContent = t("c_best_other", { name: name(best.key), diff: `${approx(best)}${eur(res.saving)}`, pct: num((res.saving / cur.total) * 100) });
+      }
+      const max = Math.max(...res.options.map((o) => o.total));
+      for (const o of res.options) {
+        const row = el("div", "c-opt");
+        const title = el("div", "c-name", name(o.key));
+        if (o.key === res.current) title.append(el("span", "c-tag", t("c_yours")));
+        if (o.key === res.best) title.append(el("span", "c-tag best", `✓ ${t("c_cheapest")}`));
+        const bar = el("div", "c-bar");
+        const fill = document.createElement("span");
+        fill.style.width = `${((o.total / max) * 100).toFixed(2)}%`;
+        bar.append(fill);
+        const diff = o.key === res.current ? t("c_ref") : t(o.diff > 0 ? "c_more" : "c_less", { diff: eur(Math.abs(o.diff)) });
+        row.append(title, el("div", "c-total", `${approx(o)}${eur(o.total)}`), bar,
+          el("div", "c-det", t("c_detail", { energy: eur(o.energy), sub: eur(o.subscription) })), el("div", "c-diff", diff));
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", `${name(o.key)} : ${eur(o.total)}, ${diff}`);
+        $("#opts").append(row);
+      }
+      const notes = [];
+      for (const s of res.skipped) notes.push(t(`c_skip_${s.reason}`));
+      const hchp = res.options.find((o) => o.key === "hchp");
+      if (hchp && hchp.basis === "tempo_hours") notes.push(t("c_note_tempo_hours"));
+      if (hchp && hchp.basis === "estimate") notes.push(t("c_note_estimate"));
+      notes.push(t("c_note_prices", { date: fmtDate(cfg.rates.applicable_from, this._lang), kva: num(cfg.rates.kva), src: cfg.rates.publisher || "EDF" }));
+      // a few weeks say little about a year: said next to the verdict, not in the small print
+      const short = res.days < 330;
+      $("#warn").hidden = !short;
+      if (short) $("#warnText").textContent = t("c_note_short", { days: num(res.days) });
+      for (const text of notes) $("#notes").append(el("li", "", text));
+    }
+  }
+
+  if (!customElements.get(COMPARE_CARD_TAG)) customElements.define(COMPARE_CARD_TAG, ZlinkyCompareCard);
+
   const INSIGHTS_CSS = `
 ha-card { background-image: none; }
 .head h3 { margin: 0; font-size: 16px; font-weight: 500; }
@@ -8214,6 +8610,13 @@ ha-card { background-image: none; }
         type: HERO_CARD_TAG,
         name: "ZLinky One — Puissance",
         description: "Puissance instantanée, période tarifaire, coût du jour et courbe 24 h du compteur Linky.",
+      });
+    }
+    if (!window.customCards.some((c) => c.type === COMPARE_CARD_TAG)) {
+      window.customCards.push({
+        type: COMPARE_CARD_TAG,
+        name: "ZLinky One — Comparer les options",
+        description: "Ce que votre consommation réelle coûte en option Base, Heures creuses et Tempo, au tarif réglementé, abonnement compris.",
       });
     }
     if (!window.customCards.some((c) => c.type === POWER_CARD_TAG)) {

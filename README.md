@@ -171,6 +171,7 @@ Depuis la v2.0, ZLinky One dessine ses propres cartes : aucune dépendance à in
 |---|---|---|
 | `custom:zlinky-hero-card` | Vue d'ensemble | Puissance en direct, part de l'abonnement, consommation et coût depuis minuit, prix en cours, Tempo aujourd'hui et demain, courbe 24 h |
 | `custom:zlinky-energy-card` | Énergie | Aujourd'hui, hier, mois en cours, estimation de fin de mois, 30 jours par période tarifaire (kWh ou €) |
+| `custom:zlinky-compare-card` | Énergie | « Quelle option pour ma consommation ? » : ce que votre consommation réelle (index du compteur, jusqu'à un an) coûte en option Base, Heures creuses et Tempo au tarif réglementé, abonnement compris, avec l'écart par rapport à votre option. Exact là où le compteur sépare lui-même les périodes ; une option qui demanderait une donnée absente (la couleur Tempo des jours passés pour un compteur Base ou Heures creuses) n'est pas simulée |
 | `custom:zlinky-meter-card` | Compteur | Registre d'état du Linky en clair et ses 8 relais : pour chacun l'usage recommandé par la CRE (eau chaude, chauffage, recharge de véhicule…), son état, et ce qu'il fait chez vous d'après l'historique (« se ferme chaque jour de 22:00 à 06:00, pendant les heures creuses ») |
 | `custom:zlinky-power-card` | Puissance | Puissance appelée sur 24 h, 3 jours ou 7 jours, watts mesurés par le compteur, pics du jour et de la veille face à l'abonnement |
 | `custom:zlinky-insights-card` | Vue d'ensemble, Puissance | « À retenir » : talon de veille et son coût annuel, abonnement adapté ou non aux pics, tension dans la norme ou non, jour Rouge Tempo annoncé |
@@ -346,7 +347,7 @@ All options are optional; see the [configuration table](#%EF%B8%8F-options-de-co
 
 ### Own cards (v2.0)
 
-Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-meter-card`, `custom:zlinky-power-card`, `custom:zlinky-insights-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
+Since v2.0 ZLinky One draws its own cards (`custom:zlinky-hero-card`, `custom:zlinky-energy-card`, `custom:zlinky-compare-card` — what your real consumption costs under the Base, off-peak and Tempo regulated options —, `custom:zlinky-meter-card`, `custom:zlinky-power-card`, `custom:zlinky-insights-card`): no dependency to install, light and dark themes, phone-friendly layout. `own_cards: false` restores the v1 Mushroom / mini-graph / Plotly assembly.
 
 The **insights card** ("Worth knowing") turns the figures into plain statements: the standby load and what it costs per year on your tariff's own calendar, whether the contract fits the observed peaks, whether the voltage stays within 230 V ± 10 %, and what an announced Tempo red day costs. The **power card** plots the power drawn over 24 h, 3 days or 7 days together with the active power the meter measured.
 

@@ -2514,6 +2514,16 @@ for (const name of order) {
     const disc = await mod.discover(hassG, {});
     assert(disc.found && disc.tariff === "tempo" && disc.prefVA === 6000, "v14b #5: discovery for the loader tests");
     const load = (opts, io, fx = gridFx) => mod.loadPricing(makeHass(fx), disc, opts, { timeoutMs: 30, now: Date.now, bundled: GRID, ...io });
+    {
+      // v2.0: the comparator's rates ride along, from the grid at hand — never a download of their own
+      let calls = 0;
+      const spy = async () => { calls++; throw new Error("no network"); };
+      const withUser = await load({ prices: { tempo: { hc_bleu: 0.1, hp_bleu: 0.2, hc_blanc: 0.1, hp_blanc: 0.2, hc_rouge: 0.1, hp_rouge: 0.9 } } }, { fetch: spy, storage: null });
+      assert(calls === 0 && withUser.source === "user" && withUser.compare && withUser.compare.options.base && withUser.compare.options.tempo && withUser.compare.applicable_from === GRID.applicable_from,
+        `v20 loadPricing: user prices -> no fetch, compare rates from the bundled grid (${JSON.stringify(withUser.compare && Object.keys(withUser.compare.options))}, calls ${calls})`);
+      const off = await load({ tariff_source: "off" }, { fetch: spy, storage: null });
+      assert(off.compare === undefined, "v20 loadPricing: tariff_source off -> no compare rates");
+    }
     const st = makeStorage("memory");
     let f = makeFetch("ok");
     let pr = await load({}, { fetch: f, storage: st });
@@ -3016,6 +3026,53 @@ for (const name of order) {
         "v20 tempoAdvice: a red day announced or running in peak hours");
     }
 
+    // ── option comparator ──
+    {
+      const live = mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"];
+      const r6 = mod.compareRates(live, 6);
+      assert(r6 && r6.kva === 6 && r6.publisher === "CRE" && r6.applicable_from === live.applicable_from && JSON.stringify(Object.keys(r6.options)) === JSON.stringify(["base", "hchp", "tempo"]) &&
+        r6.options.base.base === live.options.BASE.by_kva["6"].kwh_eur.BASE && r6.options.hchp.hc === live.options.HCHP.by_kva["6"].kwh_eur.HC &&
+        r6.options.tempo.hp_rouge === live.options.TEMPO.by_kva["6"].kwh_eur.HP_ROUGE && r6.options.tempo.subscription_monthly === live.options.TEMPO.by_kva["6"].subscription_eur_month && r6.options.tempo.tempo === undefined,
+        `v20 compareRates 6 kVA: the three options, Tempo flattened (${JSON.stringify(r6)})`);
+      assert(JSON.stringify(Object.keys(mod.compareRates(live, 18).options)) === JSON.stringify(["hchp", "tempo"]), "v20 compareRates 18 kVA: Base is not published there, the two others remain");
+      assert(JSON.stringify(Object.keys(mod.compareRates(live, 3).options)) === JSON.stringify(["base", "hchp"]), "v20 compareRates 3 kVA: no Tempo at 3 kVA");
+      assert(mod.compareRates(live, 5) === null && mod.compareRates(live, NaN) === null && mod.compareRates({}, 6) === null && mod.compareRates(null, 6) === null, "v20 compareRates: no exact row -> null (no borrowed price)");
+      const rates = { options: {
+        base: { base: 0.2, subscription_monthly: 15 },
+        hchp: { hc: 0.15, hp: 0.22, subscription_monthly: 15 },
+        tempo: { hc_bleu: 0.13, hp_bleu: 0.16, hc_blanc: 0.15, hp_blanc: 0.19, hc_rouge: 0.16, hp_rouge: 0.73, subscription_monthly: 14.6 } } };
+      const near = (a, b) => Math.abs(a - b) < 1e-9;
+      const tempo = mod.compareOptions({ tariff: "tempo", kwh: { hc_bleu: 100, hp_bleu: 200, hc_blanc: 10, hp_blanc: 20, hc_rouge: 5, hp_rouge: 10 }, days: 73, rates });
+      const by = (res, key) => res.options.find((o) => o.key === key);
+      assert(tempo && tempo.kwh === 345 && tempo.best === "tempo" && tempo.current === "tempo" && near(tempo.saving, 0) && tempo.skipped.length === 0 &&
+        JSON.stringify(tempo.options.map((o) => o.key)) === JSON.stringify(["tempo", "hchp", "base"]) &&
+        near(by(tempo, "tempo").energy, 58.4) && near(by(tempo, "tempo").subscription, 35.04) && near(by(tempo, "tempo").total, 93.44) && by(tempo, "tempo").basis === "meter" &&
+        near(by(tempo, "hchp").energy, 67.85) && near(by(tempo, "hchp").subscription, 36) && by(tempo, "hchp").basis === "tempo_hours" && near(by(tempo, "hchp").diff, 103.85 - 93.44) &&
+        near(by(tempo, "base").total, 105) && near(by(tempo, "base").diff, 105 - 93.44),
+        `v20 compareOptions (Tempo meter): three options from the six indexes (${JSON.stringify(tempo)})`);
+      // a Tempo meter with many red peak hours: another option wins, the saving says by how much
+      const red = mod.compareOptions({ tariff: "tempo", kwh: { hc_bleu: 10, hp_bleu: 10, hp_rouge: 100 }, days: 30, rates });
+      assert(red.best === "base" && red.saving > 0 && near(red.saving, by(red, "tempo").total - by(red, "base").total) && by(red, "base").diff < 0, `v20 compareOptions: a costly Tempo period names the cheaper option (${JSON.stringify(red)})`);
+      const hchp = mod.compareOptions({ tariff: "hchp", kwh: { hc: 100, hp: 100 }, days: 365, rates });
+      assert(hchp && JSON.stringify(hchp.options.map((o) => o.key)) === JSON.stringify(["hchp", "base"]) && by(hchp, "hchp").basis === "meter" && near(by(hchp, "hchp").total, 37 + 180) && near(by(hchp, "base").total, 40 + 180) &&
+        JSON.stringify(hchp.skipped) === JSON.stringify([{ key: "tempo", reason: "colours" }]), `v20 compareOptions (HC/HP meter): exact against Base, Tempo not simulated (${JSON.stringify(hchp)})`);
+      const base = mod.compareOptions({ tariff: "base", kwh: { base: 200 }, days: 365, rates, offPeakShare: 0.4 });
+      assert(base && by(base, "hchp").basis === "estimate" && near(by(base, "hchp").energy, 80 * 0.15 + 120 * 0.22) && by(base, "base").basis === "meter" && base.skipped.length === 1,
+        `v20 compareOptions (Base meter): off-peak estimated from the hourly share (${JSON.stringify(base)})`);
+      assert(mod.compareOptions({ tariff: "base", kwh: { base: 200 }, days: 365, rates }) === null, "v20 compareOptions: a Base meter without hourly data has nothing to compare");
+      assert(mod.compareOptions({ tariff: "tempo", kwh: { hc_bleu: 5 }, days: 6, rates }) === null && mod.compareOptions({ tariff: "tempo", kwh: {}, days: 30, rates }) === null &&
+        mod.compareOptions({ tariff: "hchp+", kwh: { base: 5 }, days: 30, rates }) === null && mod.compareOptions({ tariff: "tempo", kwh: { hc_bleu: 5 }, days: 30, rates: null }) === null && mod.compareOptions() === null,
+        "v20 compareOptions: under 7 days, no energy, unknown tariff or no rates -> null");
+      assert(mod.compareOptions({ tariff: "tempo", kwh: { hc_bleu: 5, hp_rouge: 1 }, days: 30, rates: { options: { ...rates.options, tempo: { ...rates.options.tempo, hp_rouge: 0 } } } }) === null,
+        "v20 compareOptions: energy on a period without a price -> the current option cannot be priced -> null");
+      // off-peak share: 22:00 -> 06:00 in local time, catch-up hours left out
+      const h0 = Date.UTC(2026, 11, 1, 23, 0, 0); // 2 Dec 00:00 in Paris
+      const hours = Array.from({ length: 48 }, (_, i) => ({ start: h0 + i * 36e5, change: 1 }));
+      assert(near(mod.compareOffPeakShare(hours, "Europe/Paris"), 8 / 24), "v20 compareOffPeakShare: 8 hours out of 24");
+      assert(near(mod.compareOffPeakShare([...hours, { start: h0 + 60 * 36e5, change: 105 }, { start: h0 + 61 * 36e5, change: -3 }, { start: "x", change: 1 }], "Europe/Paris", 7), 8 / 24), "v20 compareOffPeakShare: a catch-up hour, a negative one and a broken one are left out");
+      assert(mod.compareOffPeakShare([], "Europe/Paris") === null && mod.compareOffPeakShare(null) === null, "v20 compareOffPeakShare: no data -> null");
+    }
+
     // ── relays: the recommended use, the user's names, what the history shows ──
     {
       assert(JSON.stringify(mod.RELAY_USES) === JSON.stringify(["water", "heating", "heating2", "cooling", "ev", "storage", null, null]), "v20 RELAY_USES: the CRE default association, 7 and 8 unassigned");
@@ -3116,7 +3173,15 @@ for (const name of order) {
     const ic = ov.find((c) => c.type === "custom:zlinky-insights-card");
     assert(ic && ic.load === `${P}ccasn` && ic.peak_prev === `${P}smaxsn_1` && ic.peak_today === `${P}smaxsn` && ic.pref_va === hero.pref_va && ic.tariff === "tempo" && ic.voltage && gen.hass.states[ic.voltage],
       `v20 overview: insights card on the load curve, the peaks and the voltage (${JSON.stringify(ic)})`);
-    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
+    {
+      const cc = collectCards(gen.viewConfigs.get("energie")).find((c) => c.type === "custom:zlinky-compare-card");
+      const secs = gen.viewConfigs.get("energie").sections;
+      assert(cc && cc.tariff === "tempo" && JSON.stringify(cc.indexes) === JSON.stringify(hero.indexes) && cc.rates && cc.rates.kva === 6 && cc.rates.options.tempo && cc.rates.options.base && cc.rates.options.hchp && cc.pref_va === 6000,
+        `v20 energy view: compare card on the same indexes, with the three regulated options (${JSON.stringify(cc)})`);
+      assert(secs[0].cards[0].type === "custom:zlinky-energy-card" && secs[1].column_span === 3 && secs[1].cards[0] === cc, "v20 energy view: the compare card comes right under the energy card, on the full width");
+      assert(gen.hass.states[Object.values(cc.indexes)[0]], "v20 compare card: indexes are real entities");
+    }
+    for (const tag of ["zlinky-hero-card", "zlinky-energy-card", "zlinky-meter-card", "zlinky-insights-card", "zlinky-power-card", "zlinky-compare-card"]) assert(mod.OWN_CARD_TAGS.includes(tag), `v20: ${tag} listed in OWN_CARD_TAGS`);
     // legacy path untouched
     const old = await generateAll({ ...real, config: { ...(real.config ?? {}), own_cards: false } });
     assert(!collectCards([...old.viewConfigs.values()]).some((c) => c.type.startsWith("custom:zlinky-")), "v20: own_cards false emits none of the new cards");

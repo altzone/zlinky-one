@@ -3,6 +3,12 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.6] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- **Comparateur d'options** (`zlinky-compare-card`, vue Énergie) : « Quelle option pour ma consommation ? ». La consommation réellement comptée par le compteur (jusqu'à un an de jours complets) est valorisée au tarif réglementé de chaque option — Base, Heures creuses, Tempo — abonnement compris, avec l'écart par rapport à votre option et celle qui revient le moins cher. Le calcul est exact partout où le compteur sépare lui-même les périodes : un compteur Tempo donne les trois options, un compteur Heures creuses donne Heures creuses et Base. Pour un compteur Base, l'option Heures creuses est une estimation signalée (≈) à partir de la consommation horaire, heures creuses supposées de 22 h à 6 h. Tempo n'est pas simulé pour un compteur qui n'est pas en Tempo : il faudrait la couleur de chaque jour passé. Les prix viennent de la grille déjà chargée ou, à défaut, de la copie embarquée : le comparateur ne déclenche aucun téléchargement.
+
 ## [2.0.0-beta.5] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté
