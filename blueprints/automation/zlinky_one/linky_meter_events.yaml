@@ -1,0 +1,121 @@
+blueprint:
+  name: "ZLinky One — alerte sur un événement du compteur"
+  description: >-
+    Lance l'action de votre choix quand le compteur Linky signale un
+    événement dans son registre d'état (donnée `STGE` du ZLinky) : il a coupé
+    l'alimentation (avec la cause : surpuissance, surtension, délestage…), la
+    puissance de référence est dépassée, une surtension est mesurée sur le
+    réseau, le cache-bornes est ouvert ou l'horloge du compteur est dégradée.
+
+
+    Le ZLinky est alimenté par le compteur : il continue d'émettre quand le
+    compteur a coupé le logement. Pour que l'alerte parte, Home Assistant, le
+    coordinateur Zigbee et la box doivent rester alimentés (onduleur).
+
+
+    Dans l'action, `{{ message }}` contient la phrase prête à envoyer. Seuls
+    les changements sont signalés : rien n'est envoyé au démarrage ni au
+    retour d'un capteur indisponible.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_meter_events.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    status_sensor:
+      name: Registre d'état du ZLinky
+      description: L'entité Zigbee2MQTT qui porte la donnée STGE (« status_register », 8 caractères hexadécimaux).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    events:
+      name: Événements à signaler
+      default:
+        - breaker
+        - overpower
+        - overvoltage
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Le compteur a coupé l'alimentation
+              value: breaker
+            - label: Dépassement de la puissance de référence
+              value: overpower
+            - label: Surtension sur le réseau
+              value: overvoltage
+            - label: Cache-bornes du compteur ouvert
+              value: cover
+            - label: Horloge du compteur en mode dégradé
+              value: clock
+    notify_end:
+      name: Signaler aussi le retour à la normale
+      default: false
+      selector:
+        boolean:
+    alert_action:
+      name: Action à lancer
+      description: >-
+        Par exemple une notification vers votre téléphone, avec
+        `{{ message }}` comme texte.
+      selector:
+        action:
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input status_sensor
+
+variables:
+  events: !input events
+  notify_end: !input notify_end
+  # STGE as an integer, -1 when it is not 8 hex digits
+  new: >-
+    {%- set s = (trigger.to_state.state if trigger.to_state is not none else '') | string | trim | lower -%}
+    {{ s | int(base=16, default=-1) if s is match('^[0-9a-f]{8}$') else -1 }}
+  old: >-
+    {%- set s = (trigger.from_state.state if trigger.from_state is not none else '') | string | trim | lower -%}
+    {{ s | int(base=16, default=-1) if s is match('^[0-9a-f]{8}$') else -1 }}
+  # bits 1-3: breaker (0 closed, 1-6 open with its cause) · bit 4: terminal
+  # cover · bit 6: overvoltage · bit 7: reference power exceeded · bit 16: clock
+  text: >-
+    {%- set ns = namespace(out=[]) -%}
+    {%- if new >= 0 and old >= 0 -%}
+      {%- set causes = ['', 'surpuissance', 'surtension', 'délestage', 'ordre à distance', 'surchauffe, courant fort', 'surchauffe, courant faible', 'cause inconnue'] -%}
+      {%- set nb = (new // 2) % 8 -%}
+      {%- set ob = (old // 2) % 8 -%}
+      {%- if 'breaker' in events and nb != ob -%}
+        {%- if nb != 0 -%}
+          {%- set ns.out = ns.out + ["le compteur a coupé l'alimentation (" ~ causes[nb] ~ ")"] -%}
+        {%- elif notify_end -%}
+          {%- set ns.out = ns.out + ["le compteur a rétabli l'alimentation"] -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- for key, bit, on, off in [
+            ('overpower', 7, 'la puissance de référence est dépassée', 'fin du dépassement de puissance'),
+            ('overvoltage', 6, 'surtension sur le réseau', 'fin de la surtension'),
+            ('cover', 4, 'le cache-bornes est ouvert', 'le cache-bornes est refermé'),
+            ('clock', 16, "l'horloge du compteur est en mode dégradé", "l'horloge du compteur est rétablie")] -%}
+        {%- set n = (new // 2 ** bit) % 2 -%}
+        {%- set o = (old // 2 ** bit) % 2 -%}
+        {%- if key in events and n != o -%}
+          {%- if n == 1 -%}
+            {%- set ns.out = ns.out + [on] -%}
+          {%- elif notify_end -%}
+            {%- set ns.out = ns.out + [off] -%}
+          {%- endif -%}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endif -%}
+    {{ ns.out | join(' ; ') }}
+  message: "Compteur Linky : {{ text }}."
+
+conditions:
+  - condition: template
+    value_template: "{{ text != '' }}"
+
+actions:
+  - sequence: !input alert_action

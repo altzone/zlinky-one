@@ -3026,6 +3026,24 @@ for (const name of order) {
         "v20 tempoAdvice: a red day announced or running in peak hours");
     }
 
+    // ── blueprints: every `!input` is declared, every input is used, the source names the file ──
+    {
+      const bpDir = join(dirname(fileURLToPath(import.meta.url)), "..", "blueprints", "automation", "zlinky_one");
+      const files = readdirSync(bpDir).filter((f) => f.endsWith(".yaml"));
+      assert(files.length === 6, `v20 blueprints: six files (${files.join(", ")})`);
+      for (const f of files) {
+        const text = readFileSync(join(bpDir, f), "utf8").replace(/\r\n/g, "\n");
+        const [head, body = ""] = text.split(/\n(?=mode: )/);
+        const declared = [...head.slice(head.indexOf("\n  input:\n")).matchAll(/^    ([a-z_]+):$/gm)].map((m) => m[1]);
+        const used = new Set([...body.matchAll(/!input ([a-z_]+)/g)].map((m) => m[1]));
+        assert(declared.length > 0 && declared.every((k) => used.has(k)) && [...used].every((k) => declared.includes(k)),
+          `v20 blueprint ${f}: inputs declared [${declared}] and used [${[...used]}] must match`);
+        assert(text.includes(`source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/${f}\n`) && /^  name: "ZLinky One — /m.test(text) && /^    min_version: /m.test(text),
+          `v20 blueprint ${f}: name, source_url and min_version`);
+        assert(!/[ \t]\n/.test(text) && !text.includes("\t"), `v20 blueprint ${f}: no trailing space, no tab`);
+      }
+    }
+
     // ── option comparator ──
     {
       const live = mod.BUNDLED_TARIFFS["fr-edf-tarif-bleu"];

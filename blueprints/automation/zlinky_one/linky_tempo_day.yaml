@@ -1,0 +1,97 @@
+blueprint:
+  name: "ZLinky One — annoncer la couleur Tempo du lendemain"
+  description: >-
+    Lance l'action de votre choix (une notification, par exemple) dès que la
+    couleur Tempo du lendemain est connue et fait partie des couleurs cochées
+    — par défaut les jours rouges, où l'heure pleine coûte plusieurs fois le
+    prix habituel.
+
+
+    Deux sources possibles : le registre d'état du compteur (donnée `STGE` du
+    ZLinky), où le Linky annonce lui-même la couleur du lendemain, sans aucun
+    service en ligne ; ou le capteur « prochaine couleur » d'une intégration
+    RTE Tempo, qui la connaît plus tôt dans la journée.
+
+
+    Dans l'action, `{{ message }}` contient la phrase prête à envoyer et
+    `{{ color }}` la couleur (`bleu`, `blanc` ou `rouge`). Une seule annonce
+    par changement de couleur ; rien n'est envoyé tant que la couleur n'est
+    pas connue.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_tempo_day.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    color_sensor:
+      name: Capteur de la couleur de demain
+      description: >-
+        Le registre d'état du ZLinky (donnée STGE, « status_register ») ou le
+        capteur « prochaine couleur » d'une intégration RTE Tempo.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    colors:
+      name: Couleurs à annoncer
+      default:
+        - rouge
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Bleu
+              value: bleu
+            - label: Blanc
+              value: blanc
+            - label: Rouge
+              value: rouge
+    alert_action:
+      name: Action à lancer
+      description: >-
+        Par exemple une notification vers votre téléphone, avec
+        `{{ message }}` comme texte.
+      selector:
+        action:
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input color_sensor
+
+variables:
+  colors: !input colors
+  # STGE: 8 hex digits, tomorrow's colour on bits 26-27 (0 = not announced,
+  # 1 = blue, 2 = white, 3 = red). Anything else is read as a colour name.
+  color: >-
+    {%- set s = (trigger.to_state.state if trigger.to_state is not none else '') | string | trim | lower -%}
+    {%- if s is match('^[0-9a-f]{8}$') -%}
+    {{ ['', 'bleu', 'blanc', 'rouge'][(s | int(base=16) // 2 ** 26) % 4] }}
+    {%- else -%}
+    {{ 'bleu' if 'bleu' in s else 'blanc' if 'blanc' in s else 'rouge' if 'rouge' in s else '' }}
+    {%- endif -%}
+  previous: >-
+    {%- set s = (trigger.from_state.state if trigger.from_state is not none else '') | string | trim | lower -%}
+    {%- if s is match('^[0-9a-f]{8}$') -%}
+    {{ ['', 'bleu', 'blanc', 'rouge'][(s | int(base=16) // 2 ** 26) % 4] }}
+    {%- else -%}
+    {{ 'bleu' if 'bleu' in s else 'blanc' if 'blanc' in s else 'rouge' if 'rouge' in s else '' }}
+    {%- endif -%}
+  previous_known: >-
+    {{ trigger.from_state is not none and trigger.from_state.state not in ['unavailable', 'unknown'] }}
+  # after a dropout the previous colour is lost: do not repeat an announcement
+  # made less than 20 hours ago
+  quiet: >-
+    {%- set last = this.attributes.last_triggered | default(none) | string | as_datetime(none) -%}
+    {{ last is none or (now() - last).total_seconds() > 72000 }}
+  message: "Demain sera un jour Tempo {{ color | capitalize }}."
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ color != '' and color in colors and color != previous and (previous_known or quiet) }}
+
+actions:
+  - sequence: !input alert_action

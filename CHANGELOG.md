@@ -3,6 +3,17 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.7] — 2026-12-19 — « Cartes maison »
+
+### Ajouté
+
+- **Quatre modèles d'alertes** (blueprints, `blueprints/automation/zlinky_one/`), qui lancent l'action de votre choix avec une phrase prête à envoyer dans `{{ message }}` :
+  - `linky_tempo_day.yaml` — la couleur Tempo du lendemain est connue et fait partie des couleurs cochées (rouge par défaut) ; lit le registre d'état du compteur (`STGE`, sans service en ligne) ou un capteur RTE Tempo ;
+  - `linky_power_limit.yaml` — la puissance appelée reste au-dessus d'un pourcentage de la puissance souscrite (90 % pendant 30 s par défaut), avec un délai entre deux alertes ;
+  - `linky_meter_events.yaml` — le compteur a coupé l'alimentation (avec la cause), dépassement de la puissance de référence, surtension, cache-bornes ouvert, horloge dégradée ; retour à la normale en option ;
+  - `linky_silent.yaml` — le ZLinky ne donne plus de nouvelles (indisponible, ou aucune nouvelle valeur depuis 30 minutes), puis son retour.
+- `test/check_blueprints.py` : banc d'essai des modèles hors Home Assistant (entrées déclarées et utilisées, logique rejouée sur des déclenchements simulés).
+
 ## [2.0.0-beta.6] — 2026-12-19 — « Cartes maison »
 
 ### Ajouté

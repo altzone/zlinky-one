@@ -192,6 +192,19 @@ Deux modèles d'automatisation (blueprints) sont fournis dans `blueprints/automa
 
 Pour les installer : *Paramètres → Automatisations et scènes → Blueprints → Importer un blueprint*, puis collez l'adresse du fichier sur GitHub.
 
+### 🔔 Alertes
+
+Quatre autres modèles, dans le même dossier, préviennent quand il se passe quelque chose. Chacun lance **l'action de votre choix** (une notification sur le téléphone, une annonce vocale, une lumière…) et lui fournit une phrase prête à envoyer dans `{{ message }}` :
+
+| Modèle | Quand | Ce qu'il faut choisir |
+|---|---|---|
+| **`linky_tempo_day.yaml`** | La couleur Tempo du lendemain est connue et fait partie des couleurs cochées (par défaut : rouge) | Le registre d'état du ZLinky (`STGE`), ou le capteur « prochaine couleur » d'une intégration RTE Tempo, qui l'annonce plus tôt |
+| **`linky_power_limit.yaml`** | La puissance appelée reste au-dessus d'un pourcentage de la puissance souscrite (par défaut 90 % pendant 30 s) | Les capteurs `SINSTS` et `PREF` du ZLinky |
+| **`linky_meter_events.yaml`** | Le compteur signale un événement : il a coupé l'alimentation (avec la cause), dépassement de la puissance de référence, surtension, cache-bornes ouvert, horloge dégradée | Le registre d'état du ZLinky (`STGE`) |
+| **`linky_silent.yaml`** | Le ZLinky ne donne plus de nouvelles (indisponible, ou aucune nouvelle valeur depuis 30 minutes), puis quand il revient | Un capteur qui bouge sans cesse, comme `SINSTS` |
+
+Aucune alerte ne part au démarrage de Home Assistant ni au simple retour d'un capteur indisponible : seuls les vrais changements comptent. Pour l'alerte de coupure, Home Assistant, le coordinateur Zigbee et la box doivent rester alimentés (onduleur) ; le ZLinky, lui, est alimenté par le compteur.
+
 Le ZLinky relit les relais toutes les 10 minutes par défaut (option Zigbee2MQTT `measurement_poll_interval`). La période tarifaire, elle, est envoyée dès qu'elle change à partir du firmware 16 du ZLinky : pour un déclenchement à l'heure, préférez le blueprint « heures creuses ».
 
 ## 💶 Tarifs & coûts
@@ -353,7 +366,7 @@ The **insights card** ("Worth knowing") turns the figures into plain statements:
 
 ### Linky relays
 
-The meter carries 8 relays driven by your supplier's calendar. **Relay 1 is the physical dry contact** (terminals C1-C2); **relays 2 to 8 are virtual** and only exist in the tele-information, so an automation can follow them without any wiring. Two automation blueprints ship in `blueprints/automation/zlinky_one/`: `linky_relay_follow.yaml` (mirror a relay onto a device) and `linky_off_peak.yaml` (run a device during the off-peak hours announced by the meter, with a choice of Tempo colours). Relays are polled every 10 minutes by default; the tariff period is pushed on change from ZLinky firmware 16.
+The meter carries 8 relays driven by your supplier's calendar. **Relay 1 is the physical dry contact** (terminals C1-C2); **relays 2 to 8 are virtual** and only exist in the tele-information, so an automation can follow them without any wiring. Four alert blueprints sit in the same folder, each running the action of your choice with a ready-to-send `{{ message }}`: `linky_tempo_day.yaml` (tomorrow's Tempo colour is announced, by the meter's status register or an RTE Tempo sensor), `linky_power_limit.yaml` (apparent power stays above a share of the subscribed power), `linky_meter_events.yaml` (the meter cut the supply, reference power exceeded, overvoltage, terminal cover, degraded clock) and `linky_silent.yaml` (the ZLinky stopped reporting, then came back). Two automation blueprints ship in `blueprints/automation/zlinky_one/`: `linky_relay_follow.yaml` (mirror a relay onto a device) and `linky_off_peak.yaml` (run a device during the off-peak hours announced by the meter, with a choice of Tempo colours). Relays are polled every 10 minutes by default; the tariff period is pushed on change from ZLinky firmware 16.
 
 ### Tariffs & costs
 

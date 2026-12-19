@@ -1,0 +1,113 @@
+blueprint:
+  name: "ZLinky One — alerte à l'approche de la puissance souscrite"
+  description: >-
+    Lance l'action de votre choix quand la puissance appelée reste au-dessus
+    d'un pourcentage de la puissance souscrite : le moment d'arrêter un
+    appareil avant que le compteur ne coupe.
+
+
+    La puissance vient de la donnée `SINSTS` du ZLinky (puissance apparente,
+    en VA — c'est elle que le compteur compare à la puissance souscrite) et
+    la limite de la donnée `PREF` (en kVA). Si l'un des deux capteurs est
+    indisponible, rien n'est lancé. En triphasé, c'est la puissance totale
+    qui est surveillée, pas chaque phase.
+
+
+    Dans l'action, `{{ message }}` contient la phrase prête à envoyer,
+    `{{ power }}` la puissance appelée et `{{ percent }}` sa part de la
+    puissance souscrite.
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_power_limit.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    power_sensor:
+      name: Capteur de puissance apparente du ZLinky
+      description: L'entité Zigbee2MQTT qui porte la donnée SINSTS (en VA).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    limit_sensor:
+      name: Capteur de puissance souscrite du ZLinky
+      description: L'entité Zigbee2MQTT qui porte la donnée PREF (en kVA).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    threshold:
+      name: Seuil
+      description: Part de la puissance souscrite à partir de laquelle alerter.
+      default: 90
+      selector:
+        number:
+          min: 50
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    duration:
+      name: Durée au-dessus du seuil
+      description: Évite d'alerter pour une pointe de quelques secondes.
+      default:
+        seconds: 30
+      selector:
+        duration:
+    cooldown:
+      name: Délai entre deux alertes
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 720
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    alert_action:
+      name: Action à lancer
+      description: >-
+        Par exemple une notification vers votre téléphone, avec
+        `{{ message }}` comme texte.
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  power_sensor: !input power_sensor
+  limit_sensor: !input limit_sensor
+  threshold: !input threshold
+
+triggers:
+  # a template trigger because the threshold is computed from another entity
+  - trigger: template
+    value_template: >-
+      {%- set limit = states(limit_sensor) | float(0) -%}
+      {%- set unit = (state_attr(limit_sensor, 'unit_of_measurement') or '') | lower -%}
+      {%- set limit_va = limit * (1000 if unit == 'kva' or (unit == '' and limit < 100) else 1) -%}
+      {{ limit_va > 0 and states(power_sensor) | float(0) >= limit_va * threshold / 100 }}
+    for: !input duration
+
+variables:
+  cooldown: !input cooldown
+  power: "{{ states(power_sensor) | float(0) | round(0) | int }}"
+  limit_va: >-
+    {%- set limit = states(limit_sensor) | float(0) -%}
+    {%- set unit = (state_attr(limit_sensor, 'unit_of_measurement') or '') | lower -%}
+    {{ (limit * (1000 if unit == 'kva' or (unit == '' and limit < 100) else 1)) | round(0) | int }}
+  percent: "{{ (power / limit_va * 100) | round(0) | int if limit_va > 0 else 0 }}"
+  message: >-
+    Le logement appelle {{ power }} {{ state_attr(power_sensor, 'unit_of_measurement') or 'VA' }},
+    soit {{ percent }} % des {{ ('%g' | format(limit_va / 1000)) | replace('.', ',') }} kVA
+    souscrits. Au-delà, le compteur peut couper.
+
+conditions:
+  - condition: template
+    value_template: >-
+      {%- set last = this.attributes.last_triggered | default(none) | string | as_datetime(none) -%}
+      {{ limit_va > 0 and (last is none or (now() - last).total_seconds() >= cooldown * 60) }}
+
+actions:
+  - sequence: !input alert_action

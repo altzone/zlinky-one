@@ -1,0 +1,101 @@
+blueprint:
+  name: "ZLinky One — alerte quand le compteur ne répond plus"
+  description: >-
+    Lance l'action de votre choix quand le ZLinky ne donne plus de nouvelles :
+    capteur indisponible, ou aucune nouvelle valeur depuis le délai choisi
+    (module débranché, hors de portée Zigbee, Zigbee2MQTT arrêté…). Sans cette
+    alerte, les graphiques et les coûts restent figés sans que rien ne le
+    signale.
+
+
+    Home Assistant ne voit passer que les changements de valeur : choisissez
+    une donnée qui bouge sans cesse, comme la puissance apparente (`SINSTS`),
+    et gardez un délai d'au moins 30 minutes pour ne pas alerter quand la
+    consommation est simplement stable.
+
+
+    Dans l'action, `{{ message }}` contient la phrase prête à envoyer et
+    `{{ event }}` vaut `lost` (plus de nouvelles) ou `back` (retour).
+  domain: automation
+  author: altzone
+  source_url: https://github.com/altzone/zlinky-one/blob/main/blueprints/automation/zlinky_one/linky_silent.yaml
+  homeassistant:
+    min_version: 2024.11.0
+  input:
+    watch_sensor:
+      name: Capteur à surveiller
+      description: Une entité du ZLinky dont la valeur change souvent, par exemple la puissance apparente (SINSTS).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    silence:
+      name: Délai sans nouvelles
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 720
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    notify_back:
+      name: Signaler aussi le retour
+      default: true
+      selector:
+        boolean:
+    alert_action:
+      name: Action à lancer
+      description: >-
+        Par exemple une notification vers votre téléphone, avec
+        `{{ message }}` comme texte.
+      selector:
+        action:
+
+# one run covers a whole silence: it waits for the return, and the triggers
+# that fire meanwhile are ignored
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  watch_sensor: !input watch_sensor
+  silence: !input silence
+
+triggers:
+  - trigger: state
+    entity_id: !input watch_sensor
+    to:
+      - unavailable
+      - unknown
+    for:
+      minutes: !input silence
+  # a template trigger because the age of the last value is not a state
+  - trigger: template
+    value_template: >-
+      {%- set s = states[watch_sensor] -%}
+      {{ s is not none and s.state not in ['unavailable', 'unknown']
+         and (now() - s.last_reported).total_seconds() > silence * 60 }}
+
+variables:
+  notify_back: !input notify_back
+  event: lost
+  message: >-
+    {%- set s = states[watch_sensor] -%}
+    Le compteur Linky ne répond plus : aucune nouvelle du ZLinky depuis
+    {{ silence | int }} minutes{% if s is not none %} (dernière valeur reçue à
+    {{ s.last_reported | as_local | as_timestamp | timestamp_custom('%H:%M') }}){% endif %}.
+
+actions:
+  - sequence: !input alert_action
+  - if:
+      - condition: template
+        value_template: "{{ notify_back }}"
+    then:
+      - wait_template: >-
+          {%- set s = states[watch_sensor] -%}
+          {{ s is not none and s.state not in ['unavailable', 'unknown']
+             and (now() - s.last_reported).total_seconds() < silence * 60 }}
+      - variables:
+          event: back
+          message: Le compteur Linky répond à nouveau.
+      - sequence: !input alert_action
