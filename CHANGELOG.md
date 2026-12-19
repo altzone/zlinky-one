@@ -3,7 +3,7 @@
 Toutes les évolutions notables de ce projet sont documentées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.0.0-beta.9] — 2026-12-19 — « Cartes maison »
 
 ### Corrigé
 
