@@ -8,6 +8,8 @@
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
 [![Validation](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml/badge.svg)](https://github.com/altzone/zlinky-one/actions/workflows/checks.yml)
 
+🌐 **Site du projet : [zlinky.altzone.net](https://zlinky.altzone.net/)** — présentation et captures d'écran, en thème clair et sombre.
+
 **ZLinky One** est une *stratégie* Lovelace pour Home Assistant qui génère automatiquement un tableau de bord complet pour votre compteur **Linky**, lu via le module **[LiXee ZLinky_TIC](https://lixee.fr/produits/33-zlinky_tic.html)** et **Zigbee2MQTT**. Zéro YAML à écrire, zéro entité à recopier : la stratégie découvre votre ZLinky dans le registre d'appareils, résout toutes les entités et construit les vues adaptées à **votre** installation — puis se régénère à chaque ouverture, donc chaque mise à jour s'applique instantanément.
 
 ## ✨ Fonctionnalités
@@ -359,6 +361,8 @@ Le navigateur n'a pas pu télécharger `tariffs/fr-edf-tarif-bleu.json` depuis G
 ---
 
 # 🇬🇧 English
+
+🌐 **Project website: [zlinky.altzone.net](https://zlinky.altzone.net/)** (in French, with screenshots).
 
 **ZLinky One** is a Lovelace *dashboard strategy* for Home Assistant that auto-generates a complete dashboard for the French **Linky** smart meter, read through the **LiXee ZLinky_TIC** Zigbee module and **Zigbee2MQTT**. No YAML to write, no entity ids to copy: it discovers your ZLinky in the device registry, resolves every entity via the Zigbee2MQTT `unique_id` (rename-proof), and builds views tailored to **your** meter — single-phase or three-phase, BASE / HC-HP / TEMPO tariffs, with live decoding of today's and tomorrow's TEMPO color from the meter's STGE status register.
 
